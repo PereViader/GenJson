@@ -1,7 +1,11 @@
-- The solution contains 3 projects:
+- The solution contains 7 projects:
     - GenJson: The main library that contains some utility classes and attributes
-    - GenJson.Tests: The tests, can be ran to validate the code
     - GenJson.Generator: The source generator which will generate the code. Generated code will use the main library code.
+    - GenJson.Analyzer: The Roslyn analyzer and code fix project
+    - GenJson.SystemTextJson: The System.Text.Json compatibility bridge library
+    - GenJson.Benchmark: Benchmarks comparing GenJson against other serializers
+    - GenJson.Tests: The tests, can be ran to validate the code
+    - GenJson.SystemTextJson.Tests: Tests for the System.Text.Json bridge library
 - The generator must use Microsoft.CodeAnalysis.CSharp version to 4.3.0
 - Do not upgrade the C# version or use C# 11+ features (like `required`). This generator must be compatible with Unity, and Unity is not fully compatible with C# 11.
 - The tests contain TestSourceGenerator which can be used to analyze the source generated code
