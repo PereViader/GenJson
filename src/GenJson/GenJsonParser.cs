@@ -446,30 +446,46 @@ namespace GenJson
 
         public static bool TryParseChar(ReadOnlySpan<char> json, ref int index, [NotNullWhen(true)] out char? result)
         {
-            var originalIndex = index;
-            if (!TryParseString(json, ref index, out var s) || s.Length != 1)
+            if (TryParseChar(json, ref index, out char value))
             {
-                index = originalIndex;
-                result = null;
-                return false;
+                result = value;
+                return true;
             }
 
-            result = s[0];
-            return true;
+            result = null;
+            return false;
         }
 
         public static bool TryParseChar(ReadOnlySpan<char> json, ref int index, out char result)
         {
             var originalIndex = index;
-            if (!TryParseString(json, ref index, out var s) || s.Length != 1)
+            if (TryParseStringSpan(json, ref index, out var span, out var escaped))
             {
-                index = originalIndex;
-                result = default;
-                return false;
+                if (!escaped)
+                {
+                    if (span.Length == 1)
+                    {
+                        result = span[0];
+                        return true;
+                    }
+                }
+                else if (span.Length == 2 && span[0] == '\\')
+                {
+                    if (TryUnescapeSingleChar(span[1], out result))
+                    {
+                        return true;
+                    }
+                }
+                else if (span.Length == 6 && span[0] == '\\' && span[1] == 'u')
+                {
+                    result = ParseHexFour(span.Slice(2, 4));
+                    return true;
+                }
             }
 
-            result = s[0];
-            return true;
+            index = originalIndex;
+            result = default;
+            return false;
         }
 
         public static bool TryParseInt(ReadOnlySpan<char> json, ref int index, [NotNullWhen(true)] out int? result)
@@ -1747,28 +1763,45 @@ namespace GenJson
 
         public static bool TryParseChar(ReadOnlySpan<byte> json, ref int index, [NotNullWhen(true)] out char? result)
         {
-            var originalIndex = index;
-            if (!TryParseString(json, ref index, out var s) || s!.Length != 1)
+            if (TryParseChar(json, ref index, out char value))
             {
-                index = originalIndex;
-                result = null;
-                return false;
+                result = value;
+                return true;
             }
-            result = s[0];
-            return true;
+
+            result = null;
+            return false;
         }
 
         public static bool TryParseChar(ReadOnlySpan<byte> json, ref int index, out char result)
         {
             var originalIndex = index;
-            if (!TryParseString(json, ref index, out var s) || s!.Length != 1)
+            if (TryParseStringSpan(json, ref index, out var span, out var escaped))
             {
-                index = originalIndex;
-                result = default;
-                return false;
+                if (!escaped)
+                {
+                    if (TryDecodeUtf8SingleBmpChar(span, out result))
+                    {
+                        return true;
+                    }
+                }
+                else if (span.Length == 2 && span[0] == (byte)'\\')
+                {
+                    if (TryUnescapeSingleChar((char)span[1], out result))
+                    {
+                        return true;
+                    }
+                }
+                else if (span.Length == 6 && span[0] == (byte)'\\' && span[1] == (byte)'u')
+                {
+                    result = ParseHexFour(span.Slice(2, 4));
+                    return true;
+                }
             }
-            result = s[0];
-            return true;
+
+            index = originalIndex;
+            result = default;
+            return false;
         }
 
         public static bool TryParseInt(ReadOnlySpan<byte> json, ref int index, [NotNullWhen(true)] out int? result)
@@ -2730,6 +2763,78 @@ namespace GenJson
             return (c >= (byte)'0' && c <= (byte)'9') ||
                    (c >= (byte)'a' && c <= (byte)'f') ||
                    (c >= (byte)'A' && c <= (byte)'F');
+        }
+
+        private static bool TryUnescapeSingleChar(char escape, out char result)
+        {
+            switch (escape)
+            {
+                case '"': result = '"'; return true;
+                case '\\': result = '\\'; return true;
+                case '/': result = '/'; return true;
+                case 'b': result = '\b'; return true;
+                case 'f': result = '\f'; return true;
+                case 'n': result = '\n'; return true;
+                case 'r': result = '\r'; return true;
+                case 't': result = '\t'; return true;
+                default: result = default; return false;
+            }
+        }
+
+        private static bool TryDecodeUtf8SingleBmpChar(ReadOnlySpan<byte> span, out char result)
+        {
+            switch (span.Length)
+            {
+                case 1:
+                    var b0 = span[0];
+                    if (b0 <= 0x7F)
+                    {
+                        result = (char)b0;
+                        return true;
+                    }
+                    break;
+
+                case 2:
+                    var c0 = span[0];
+                    var c1 = span[1];
+                    if (c0 >= 0xC2 && c0 <= 0xDF && (c1 & 0xC0) == 0x80)
+                    {
+                        result = (char)(((c0 & 0x1F) << 6) | (c1 & 0x3F));
+                        return true;
+                    }
+                    break;
+
+                case 3:
+                    var d0 = span[0];
+                    var d1 = span[1];
+                    var d2 = span[2];
+                    if ((d1 & 0xC0) == 0x80 && (d2 & 0xC0) == 0x80)
+                    {
+                        bool validLead;
+                        switch (d0)
+                        {
+                            case 0xE0:
+                                validLead = d1 >= 0xA0;
+                                break;
+                            case 0xED:
+                                validLead = d1 <= 0x9F;
+                                break;
+                            default:
+                                validLead = d0 >= 0xE1 && d0 <= 0xEF;
+                                break;
+                        }
+
+                        if (validLead)
+                        {
+                            result = (char)(((d0 & 0x0F) << 12) | ((d1 & 0x3F) << 6) | (d2 & 0x3F));
+                            return true;
+                        }
+                    }
+                    break;
+            }
+
+            result = default;
+            return false;
         }
     }
 }

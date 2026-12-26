@@ -307,6 +307,152 @@ namespace GenJson.Tests
             Assert.That(index, Is.EqualTo(0));
         }
 
+        [TestCase(""" "a" """, 'a')]
+        [TestCase(""" "\"" """, '"')]
+        [TestCase(""" "\\" """, '\\')]
+        [TestCase(""" "\/" """, '/')]
+        [TestCase(""" "\b" """, '\b')]
+        [TestCase(""" "\f" """, '\f')]
+        [TestCase(""" "\n" """, '\n')]
+        [TestCase(""" "\r" """, '\r')]
+        [TestCase(""" "\t" """, '\t')]
+        [TestCase(""" "\u0000" """, '\0')]
+        [TestCase(""" "\u0041" """, 'A')]
+        [TestCase(""" "\u00e9" """, 'é')]
+        [TestCase(""" "\u00E9" """, 'é')]
+        [TestCase(""" "\u4E2D" """, '中')]
+        [TestCase(""" "é" """, 'é')]
+        [TestCase(""" "中" """, '中')]
+        public void TryParseChar_Utf8_ValidCharsAndEscapes_Succeeds(string paddedJson, char expected)
+        {
+            var json = Utf8(paddedJson.Trim());
+            int index = 0;
+            Assert.That(GenJsonParser.TryParseChar(json, ref index, out char c), Is.True);
+            Assert.That(c, Is.EqualTo(expected));
+            Assert.That(index, Is.EqualTo(json.Length));
+
+            var paddedBytes = Utf8(paddedJson);
+            index = 1;
+            Assert.That(GenJsonParser.TryParseChar(paddedBytes, ref index, out char? nc), Is.True);
+            Assert.That(nc, Is.EqualTo(expected));
+            Assert.That(index, Is.EqualTo(1 + json.Length));
+        }
+
+        [TestCase(new byte[] { (byte)'"', 0xC2, 0x80, (byte)'"' }, '\u0080')]
+        [TestCase(new byte[] { (byte)'"', 0xC3, 0xA9, (byte)'"' }, 'é')]
+        [TestCase(new byte[] { (byte)'"', 0xDF, 0xBF, (byte)'"' }, '\u07FF')]
+        [TestCase(new byte[] { (byte)'"', 0xE0, 0xA0, 0x80, (byte)'"' }, '\u0800')]
+        [TestCase(new byte[] { (byte)'"', 0xE4, 0xB8, 0xAD, (byte)'"' }, '中')]
+        [TestCase(new byte[] { (byte)'"', 0xED, 0x9F, 0xBF, (byte)'"' }, '\uD7FF')]
+        [TestCase(new byte[] { (byte)'"', 0xEE, 0x80, 0x80, (byte)'"' }, '\uE000')]
+        [TestCase(new byte[] { (byte)'"', 0xEF, 0xBF, 0xBF, (byte)'"' }, '\uFFFF')]
+        public void TryParseChar_Utf8_BmpBoundaryBytes_Succeeds(byte[] json, char expected)
+        {
+            int index = 0;
+            Assert.That(GenJsonParser.TryParseChar(json, ref index, out char c), Is.True);
+            Assert.That(c, Is.EqualTo(expected));
+            Assert.That(index, Is.EqualTo(json.Length));
+
+            index = 0;
+            Assert.That(GenJsonParser.TryParseChar(json, ref index, out char? nc), Is.True);
+            Assert.That(nc, Is.EqualTo(expected));
+            Assert.That(index, Is.EqualTo(json.Length));
+        }
+
+        [TestCase(""" "" """)]
+        [TestCase(""" "ab" """)]
+        [TestCase(""" "aé" """)]
+        [TestCase(""" "éa" """)]
+        [TestCase(""" "\na" """)]
+        [TestCase(""" "\u0041a" """)]
+        [TestCase(""" "\u0041\u0042" """)]
+        [TestCase(""" "😀" """)]
+        [TestCase(""" "\uD83D\uDE00" """)]
+        [TestCase(""" "\x" """)]
+        [TestCase(""" "\u00ZZ" """)]
+        [TestCase(""" "unterminated """)]
+        public void TryParseChar_Utf8_InvalidInputs_ReturnsFalseAndRestoresIndexAndResult(string paddedJson)
+        {
+            var bytes = Utf8(paddedJson);
+            const int startIndex = 1;
+
+            int index = startIndex;
+            char c = 'Z';
+            Assert.That(GenJsonParser.TryParseChar(bytes, ref index, out c), Is.False);
+            Assert.That(c, Is.EqualTo(default(char)));
+            Assert.That(index, Is.EqualTo(startIndex));
+
+            index = startIndex;
+            char? nc = 'Z';
+            Assert.That(GenJsonParser.TryParseChar(bytes, ref index, out nc), Is.False);
+            Assert.That(nc, Is.Null);
+            Assert.That(index, Is.EqualTo(startIndex));
+        }
+
+        [TestCase(new byte[] { (byte)' ', (byte)'"', 0x80, (byte)'"' })] // lone continuation byte
+        [TestCase(new byte[] { (byte)' ', (byte)'"', 0xFF, (byte)'"' })] // invalid single byte
+        [TestCase(new byte[] { (byte)' ', (byte)'"', 0xC0, 0xAF, (byte)'"' })] // overlong 2-byte
+        [TestCase(new byte[] { (byte)' ', (byte)'"', 0xC1, 0xBF, (byte)'"' })] // overlong 2-byte
+        [TestCase(new byte[] { (byte)' ', (byte)'"', 0xC3, 0x41, (byte)'"' })] // invalid 2nd byte
+        [TestCase(new byte[] { (byte)' ', (byte)'"', 0xE0, 0x9F, 0xBF, (byte)'"' })] // overlong 3-byte
+        [TestCase(new byte[] { (byte)' ', (byte)'"', 0xED, 0xA0, 0x80, (byte)'"' })] // UTF-8 surrogate U+D800
+        [TestCase(new byte[] { (byte)' ', (byte)'"', 0xED, 0xBF, 0xBF, (byte)'"' })] // UTF-8 surrogate U+DFFF
+        [TestCase(new byte[] { (byte)' ', (byte)'"', 0xE4, 0x41, 0xAD, (byte)'"' })] // invalid 2nd byte in 3-byte
+        [TestCase(new byte[] { (byte)' ', (byte)'"', 0xE4, 0xB8, 0x41, (byte)'"' })] // invalid 3rd byte in 3-byte
+        [TestCase(new byte[] { (byte)' ', (byte)'"', 0xF0, 0x9F, 0x98, (byte)'"' })] // truncated 4-byte
+        [TestCase(new byte[] { (byte)' ', (byte)'"', 0xF0, 0x9F, 0x98, 0x80, (byte)'"' })] // 4-byte emoji
+        [TestCase(new byte[] { (byte)' ', (byte)'"', 0xC3, 0xA9, (byte)'a', (byte)'"' })] // valid 2-byte + ASCII
+        public void TryParseChar_Utf8_InvalidOrNonBmpSequences_ReturnsFalseAndRestoresIndex(byte[] bytes)
+        {
+            const int startIndex = 1;
+
+            int index = startIndex;
+            char c = 'Z';
+            Assert.That(GenJsonParser.TryParseChar(bytes, ref index, out c), Is.False);
+            Assert.That(c, Is.EqualTo(default(char)));
+            Assert.That(index, Is.EqualTo(startIndex));
+
+            index = startIndex;
+            char? nc = 'Z';
+            Assert.That(GenJsonParser.TryParseChar(bytes, ref index, out nc), Is.False);
+            Assert.That(nc, Is.Null);
+            Assert.That(index, Is.EqualTo(startIndex));
+        }
+
+        [TestCase(""" "a" """)]
+        [TestCase(""" "\n" """)]
+        [TestCase(""" "\u4E2D" """)]
+        [TestCase(""" "é" """)]
+        [TestCase(""" "中" """)]
+        [TestCase(""" "😀" """)]
+        [TestCase(""" "ab" """)]
+        public void TryParseChar_Utf8_DoesNotAllocate(string paddedJson)
+        {
+            ReadOnlySpan<byte> span = Utf8(paddedJson.Trim());
+
+            for (int i = 0; i < 1000; i++)
+            {
+                int idx = 0;
+                GenJsonParser.TryParseChar(span, ref idx, out char _);
+                idx = 0;
+                GenJsonParser.TryParseChar(span, ref idx, out char? _);
+            }
+
+            long minAlloc = long.MaxValue;
+            for (int retry = 0; retry < 10; retry++)
+            {
+                int idx1 = 0;
+                int idx2 = 0;
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                GenJsonParser.TryParseChar(span, ref idx1, out char _);
+                GenJsonParser.TryParseChar(span, ref idx2, out char? _);
+                long diff = GC.GetAllocatedBytesForCurrentThread() - before;
+                if (diff < minAlloc) minAlloc = diff;
+            }
+
+            Assert.That(minAlloc, Is.EqualTo(0));
+        }
+
         [Test]
         public void TryParseNull_Utf8()
         {
