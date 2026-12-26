@@ -1499,7 +1499,7 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
                                         {
                                             if (d.KeyType is GenJsonDataType.Version)
                                             {
-                                                sb.AppendLine($"if (!{d.KeyTypeName}.TryParse(global::System.Text.Encoding.UTF8.GetString({keyStrVar}), out {keyVar})) return null;");
+                                                sb.AppendLine($"if (!global::GenJson.GenJsonParser.TryParseVersionSpan({keyStrVar}, out {keyVar})) return null;");
                                             }
                                             else
                                             {

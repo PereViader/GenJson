@@ -1042,18 +1042,34 @@ namespace GenJson
             result = default;
             if (TryParseStringSpan(json, ref index, out var span, out var escaped))
             {
-                if (escaped)
-                {
-                    var s = UnescapeString(span);
-                    if (Guid.TryParse(s, out result)) return true;
-                }
-                else if (Guid.TryParse(span, out result))
+                if (escaped ? TryParseGuidSlow(span, out result) : Guid.TryParse(span, out result))
                 {
                     return true;
                 }
             }
             index = originalIndex;
             return false;
+        }
+
+        private static bool TryParseGuidSlow(ReadOnlySpan<char> span, out Guid result)
+        {
+            if (span.Length <= 128)
+            {
+                Span<char> buffer = stackalloc char[128];
+                var written = UnescapeInto(span, buffer);
+                return Guid.TryParse(buffer.Slice(0, written), out result);
+            }
+
+            var rented = ArrayPool<char>.Shared.Rent(span.Length);
+            try
+            {
+                var written = UnescapeInto(span, rented);
+                return Guid.TryParse(rented.AsSpan(0, written), out result);
+            }
+            finally
+            {
+                ArrayPool<char>.Shared.Return(rented);
+            }
         }
 
         public static bool TryParseDateTime(ReadOnlySpan<char> json, ref int index, out DateTime result)
@@ -1062,18 +1078,34 @@ namespace GenJson
             result = default;
             if (TryParseStringSpan(json, ref index, out var span, out var escaped))
             {
-                if (escaped)
-                {
-                    var s = UnescapeString(span);
-                    if (DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out result)) return true;
-                }
-                else if (DateTime.TryParse(span, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out result))
+                if (escaped ? TryParseDateTimeSlow(span, out result) : DateTime.TryParse(span, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out result))
                 {
                     return true;
                 }
             }
             index = originalIndex;
             return false;
+        }
+
+        private static bool TryParseDateTimeSlow(ReadOnlySpan<char> span, out DateTime result)
+        {
+            if (span.Length <= 128)
+            {
+                Span<char> buffer = stackalloc char[128];
+                var written = UnescapeInto(span, buffer);
+                return DateTime.TryParse(buffer.Slice(0, written), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out result);
+            }
+
+            var rented = ArrayPool<char>.Shared.Rent(span.Length);
+            try
+            {
+                var written = UnescapeInto(span, rented);
+                return DateTime.TryParse(rented.AsSpan(0, written), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out result);
+            }
+            finally
+            {
+                ArrayPool<char>.Shared.Return(rented);
+            }
         }
 
         public static bool TryParseDateTimeOffset(ReadOnlySpan<char> json, ref int index, out DateTimeOffset result)
@@ -1082,18 +1114,34 @@ namespace GenJson
             result = default;
             if (TryParseStringSpan(json, ref index, out var span, out var escaped))
             {
-                if (escaped)
-                {
-                    var s = UnescapeString(span);
-                    if (DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.None, out result)) return true;
-                }
-                else if (DateTimeOffset.TryParse(span, CultureInfo.InvariantCulture, DateTimeStyles.None, out result))
+                if (escaped ? TryParseDateTimeOffsetSlow(span, out result) : DateTimeOffset.TryParse(span, CultureInfo.InvariantCulture, DateTimeStyles.None, out result))
                 {
                     return true;
                 }
             }
             index = originalIndex;
             return false;
+        }
+
+        private static bool TryParseDateTimeOffsetSlow(ReadOnlySpan<char> span, out DateTimeOffset result)
+        {
+            if (span.Length <= 128)
+            {
+                Span<char> buffer = stackalloc char[128];
+                var written = UnescapeInto(span, buffer);
+                return DateTimeOffset.TryParse(buffer.Slice(0, written), CultureInfo.InvariantCulture, DateTimeStyles.None, out result);
+            }
+
+            var rented = ArrayPool<char>.Shared.Rent(span.Length);
+            try
+            {
+                var written = UnescapeInto(span, rented);
+                return DateTimeOffset.TryParse(rented.AsSpan(0, written), CultureInfo.InvariantCulture, DateTimeStyles.None, out result);
+            }
+            finally
+            {
+                ArrayPool<char>.Shared.Return(rented);
+            }
         }
 
         public static bool TryParseTimeSpan(ReadOnlySpan<char> json, ref int index, out TimeSpan result)
@@ -1102,12 +1150,7 @@ namespace GenJson
             result = default;
             if (TryParseStringSpan(json, ref index, out var span, out var escaped))
             {
-                if (escaped)
-                {
-                    var s = UnescapeString(span);
-                    if (TimeSpan.TryParse(s, out result)) return true;
-                }
-                else if (TimeSpan.TryParse(span, out result))
+                if (escaped ? TryParseTimeSpanSlow(span, out result) : TimeSpan.TryParse(span, out result))
                 {
                     return true;
                 }
@@ -1116,24 +1159,61 @@ namespace GenJson
             return false;
         }
 
+        private static bool TryParseTimeSpanSlow(ReadOnlySpan<char> span, out TimeSpan result)
+        {
+            if (span.Length <= 128)
+            {
+                Span<char> buffer = stackalloc char[128];
+                var written = UnescapeInto(span, buffer);
+                return TimeSpan.TryParse(buffer.Slice(0, written), out result);
+            }
+
+            var rented = ArrayPool<char>.Shared.Rent(span.Length);
+            try
+            {
+                var written = UnescapeInto(span, rented);
+                return TimeSpan.TryParse(rented.AsSpan(0, written), out result);
+            }
+            finally
+            {
+                ArrayPool<char>.Shared.Return(rented);
+            }
+        }
+
         public static bool TryParseVersion(ReadOnlySpan<char> json, ref int index, [NotNullWhen(true)] out Version? result)
         {
             var originalIndex = index;
             result = default;
             if (TryParseStringSpan(json, ref index, out var span, out var escaped))
             {
-                if (escaped)
-                {
-                    var s = UnescapeString(span);
-                    if (Version.TryParse(s, out result)) return true;
-                }
-                else if (Version.TryParse(span, out result))
+                if (escaped ? TryParseVersionSlow(span, out result) : Version.TryParse(span, out result))
                 {
                     return true;
                 }
             }
             index = originalIndex;
             return false;
+        }
+
+        private static bool TryParseVersionSlow(ReadOnlySpan<char> span, [NotNullWhen(true)] out Version? result)
+        {
+            if (span.Length <= 128)
+            {
+                Span<char> buffer = stackalloc char[128];
+                var written = UnescapeInto(span, buffer);
+                return Version.TryParse(buffer.Slice(0, written), out result);
+            }
+
+            var rented = ArrayPool<char>.Shared.Rent(span.Length);
+            try
+            {
+                var written = UnescapeInto(span, rented);
+                return Version.TryParse(rented.AsSpan(0, written), out result);
+            }
+            finally
+            {
+                ArrayPool<char>.Shared.Return(rented);
+            }
         }
 
         public static bool TryParseUri(ReadOnlySpan<char> json, ref int index, [NotNullWhen(true)] out Uri? result)
@@ -2324,23 +2404,38 @@ namespace GenJson
             result = default;
             if (TryParseStringSpan(json, ref index, out var span, out var escaped))
             {
-                if (escaped)
-                {
-                    var s = UnescapeStringUtf8(span);
-                    if (Guid.TryParse(s, out result)) return true;
-                }
-                else if (Utf8Parser.TryParse(span, out result, out var bytesConsumed) && bytesConsumed == span.Length)
+                if (!escaped && Utf8Parser.TryParse(span, out result, out var bytesConsumed) && bytesConsumed == span.Length)
                 {
                     return true;
                 }
-                else
+                if (TryParseGuidSlow(span, escaped, out result))
                 {
-                    var str = Encoding.UTF8.GetString(span);
-                    if (Guid.TryParse(str, out result)) return true;
+                    return true;
                 }
             }
             index = originalIndex;
             return false;
+        }
+
+        private static bool TryParseGuidSlow(ReadOnlySpan<byte> span, bool escaped, out Guid result)
+        {
+            if (span.Length <= 128)
+            {
+                Span<char> buffer = stackalloc char[128];
+                var written = escaped ? UnescapeUtf8Into(span, buffer) : Encoding.UTF8.GetChars(span, buffer);
+                return Guid.TryParse(buffer.Slice(0, written), out result);
+            }
+
+            var rented = ArrayPool<char>.Shared.Rent(span.Length);
+            try
+            {
+                var written = escaped ? UnescapeUtf8Into(span, rented) : Encoding.UTF8.GetChars(span, rented);
+                return Guid.TryParse(rented.AsSpan(0, written), out result);
+            }
+            finally
+            {
+                ArrayPool<char>.Shared.Return(rented);
+            }
         }
 
         public static bool TryParseDateTime(ReadOnlySpan<byte> json, ref int index, out DateTime result)
@@ -2349,23 +2444,38 @@ namespace GenJson
             result = default;
             if (TryParseStringSpan(json, ref index, out var span, out var escaped))
             {
-                if (escaped)
-                {
-                    var s = UnescapeStringUtf8(span);
-                    if (DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out result)) return true;
-                }
-                else if (Utf8Parser.TryParse(span, out result, out var bytesConsumed, 'O') && bytesConsumed == span.Length)
+                if (!escaped && Utf8Parser.TryParse(span, out result, out var bytesConsumed, 'O') && bytesConsumed == span.Length)
                 {
                     return true;
                 }
-                else
+                if (TryParseDateTimeSlow(span, escaped, out result))
                 {
-                    var str = Encoding.UTF8.GetString(span);
-                    if (DateTime.TryParse(str, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out result)) return true;
+                    return true;
                 }
             }
             index = originalIndex;
             return false;
+        }
+
+        private static bool TryParseDateTimeSlow(ReadOnlySpan<byte> span, bool escaped, out DateTime result)
+        {
+            if (span.Length <= 128)
+            {
+                Span<char> buffer = stackalloc char[128];
+                var written = escaped ? UnescapeUtf8Into(span, buffer) : Encoding.UTF8.GetChars(span, buffer);
+                return DateTime.TryParse(buffer.Slice(0, written), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out result);
+            }
+
+            var rented = ArrayPool<char>.Shared.Rent(span.Length);
+            try
+            {
+                var written = escaped ? UnescapeUtf8Into(span, rented) : Encoding.UTF8.GetChars(span, rented);
+                return DateTime.TryParse(rented.AsSpan(0, written), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out result);
+            }
+            finally
+            {
+                ArrayPool<char>.Shared.Return(rented);
+            }
         }
 
         public static bool TryParseDateTimeOffset(ReadOnlySpan<byte> json, ref int index, out DateTimeOffset result)
@@ -2374,23 +2484,38 @@ namespace GenJson
             result = default;
             if (TryParseStringSpan(json, ref index, out var span, out var escaped))
             {
-                if (escaped)
-                {
-                    var s = UnescapeStringUtf8(span);
-                    if (DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.None, out result)) return true;
-                }
-                else if (Utf8Parser.TryParse(span, out result, out var bytesConsumed, 'O') && bytesConsumed == span.Length)
+                if (!escaped && Utf8Parser.TryParse(span, out result, out var bytesConsumed, 'O') && bytesConsumed == span.Length)
                 {
                     return true;
                 }
-                else
+                if (TryParseDateTimeOffsetSlow(span, escaped, out result))
                 {
-                    var str = Encoding.UTF8.GetString(span);
-                    if (DateTimeOffset.TryParse(str, CultureInfo.InvariantCulture, DateTimeStyles.None, out result)) return true;
+                    return true;
                 }
             }
             index = originalIndex;
             return false;
+        }
+
+        private static bool TryParseDateTimeOffsetSlow(ReadOnlySpan<byte> span, bool escaped, out DateTimeOffset result)
+        {
+            if (span.Length <= 128)
+            {
+                Span<char> buffer = stackalloc char[128];
+                var written = escaped ? UnescapeUtf8Into(span, buffer) : Encoding.UTF8.GetChars(span, buffer);
+                return DateTimeOffset.TryParse(buffer.Slice(0, written), CultureInfo.InvariantCulture, DateTimeStyles.None, out result);
+            }
+
+            var rented = ArrayPool<char>.Shared.Rent(span.Length);
+            try
+            {
+                var written = escaped ? UnescapeUtf8Into(span, rented) : Encoding.UTF8.GetChars(span, rented);
+                return DateTimeOffset.TryParse(rented.AsSpan(0, written), CultureInfo.InvariantCulture, DateTimeStyles.None, out result);
+            }
+            finally
+            {
+                ArrayPool<char>.Shared.Return(rented);
+            }
         }
 
         public static bool TryParseTimeSpan(ReadOnlySpan<byte> json, ref int index, out TimeSpan result)
@@ -2399,23 +2524,38 @@ namespace GenJson
             result = default;
             if (TryParseStringSpan(json, ref index, out var span, out var escaped))
             {
-                if (escaped)
-                {
-                    var s = UnescapeStringUtf8(span);
-                    if (TimeSpan.TryParse(s, out result)) return true;
-                }
-                else if (Utf8Parser.TryParse(span, out result, out var bytesConsumed, 'c') && bytesConsumed == span.Length)
+                if (!escaped && Utf8Parser.TryParse(span, out result, out var bytesConsumed, 'c') && bytesConsumed == span.Length)
                 {
                     return true;
                 }
-                else
+                if (TryParseTimeSpanSlow(span, escaped, out result))
                 {
-                    var str = Encoding.UTF8.GetString(span);
-                    if (TimeSpan.TryParse(str, out result)) return true;
+                    return true;
                 }
             }
             index = originalIndex;
             return false;
+        }
+
+        private static bool TryParseTimeSpanSlow(ReadOnlySpan<byte> span, bool escaped, out TimeSpan result)
+        {
+            if (span.Length <= 128)
+            {
+                Span<char> buffer = stackalloc char[128];
+                var written = escaped ? UnescapeUtf8Into(span, buffer) : Encoding.UTF8.GetChars(span, buffer);
+                return TimeSpan.TryParse(buffer.Slice(0, written), out result);
+            }
+
+            var rented = ArrayPool<char>.Shared.Rent(span.Length);
+            try
+            {
+                var written = escaped ? UnescapeUtf8Into(span, rented) : Encoding.UTF8.GetChars(span, rented);
+                return TimeSpan.TryParse(rented.AsSpan(0, written), out result);
+            }
+            finally
+            {
+                ArrayPool<char>.Shared.Return(rented);
+            }
         }
 
         public static bool TryParseVersion(ReadOnlySpan<byte> json, ref int index, [NotNullWhen(true)] out Version? result)
@@ -2424,25 +2564,39 @@ namespace GenJson
             result = default;
             if (TryParseStringSpan(json, ref index, out var span, out var escaped))
             {
-                if (escaped)
+                if (TryParseVersionSlow(span, escaped, out result))
                 {
-                    var s = UnescapeStringUtf8(span);
-                    if (Version.TryParse(s, out result)) return true;
-                }
-                else if (span.Length <= 64)
-                {
-                    Span<char> chars = stackalloc char[span.Length];
-                    int written = Encoding.UTF8.GetChars(span, chars);
-                    if (Version.TryParse(chars.Slice(0, written), out result)) return true;
-                }
-                else
-                {
-                    var str = Encoding.UTF8.GetString(span);
-                    if (Version.TryParse(str, out result)) return true;
+                    return true;
                 }
             }
             index = originalIndex;
             return false;
+        }
+
+        public static bool TryParseVersionSpan(ReadOnlySpan<byte> span, [NotNullWhen(true)] out Version? result)
+        {
+            return TryParseVersionSlow(span, false, out result);
+        }
+
+        private static bool TryParseVersionSlow(ReadOnlySpan<byte> span, bool escaped, [NotNullWhen(true)] out Version? result)
+        {
+            if (span.Length <= 128)
+            {
+                Span<char> buffer = stackalloc char[128];
+                var written = escaped ? UnescapeUtf8Into(span, buffer) : Encoding.UTF8.GetChars(span, buffer);
+                return Version.TryParse(buffer.Slice(0, written), out result);
+            }
+
+            var rented = ArrayPool<char>.Shared.Rent(span.Length);
+            try
+            {
+                var written = escaped ? UnescapeUtf8Into(span, rented) : Encoding.UTF8.GetChars(span, rented);
+                return Version.TryParse(rented.AsSpan(0, written), out result);
+            }
+            finally
+            {
+                ArrayPool<char>.Shared.Return(rented);
+            }
         }
 
         public static bool TryParseUri(ReadOnlySpan<byte> json, ref int index, [NotNullWhen(true)] out Uri? result)

@@ -369,6 +369,32 @@ namespace MyTest
         Assert.That(CountOccurrences(combinedCode, "if (kvp0.Value is null)"), Is.EqualTo(4));
     }
 
+    [Test]
+    public void VersionDictionaryUtf8UsesTryParseVersionSpanTest()
+    {
+        var code = """
+using System;
+using System.Collections.Generic;
+using GenJson;
+
+namespace MyTest
+{
+    [GenJson]
+    public partial class VersionDictHolder
+    {
+        public Dictionary<Version, string> Versions { get; set; } = new();
+    }
+}
+""";
+
+        var generated = Generate(code);
+        Assert.That(generated.diagnostics, Is.Empty);
+
+        var combinedCode = string.Join("\n", generated.code);
+        Assert.That(combinedCode, Does.Contain("global::GenJson.GenJsonParser.TryParseVersionSpan("));
+        Assert.That(combinedCode, Does.Not.Contain("Version.TryParse(global::System.Text.Encoding.UTF8.GetString("));
+    }
+
     private static int CountOccurrences(string source, string substring)
     {
         int count = 0;
