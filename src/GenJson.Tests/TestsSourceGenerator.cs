@@ -284,6 +284,45 @@ namespace MyTest
         Assert.That(combinedCode, Does.Not.Contain("                                int count0"));
     }
 
+    [Test]
+    public void NullableValueTypeCollectionElement_NoDoubleNullCheckTest()
+    {
+        var code = """
+using System.Collections.Generic;
+using GenJson;
+
+namespace MyTest
+{
+    [GenJson]
+    public partial class NullableCollectionHolder
+    {
+        public List<int?>? Ints { get; set; }
+        public Dictionary<string, int?>? IntDict { get; set; }
+    }
+}
+""";
+
+        var generated = Generate(code);
+        Assert.That(generated.diagnostics, Is.Empty);
+
+        var combinedCode = string.Join("\n", generated.code);
+        // Each of CalculateJsonSize, CalculateJsonSizeUtf8, WriteJson, WriteJsonUtf8 emits exactly one null check per item/value (4 total each).
+        Assert.That(CountOccurrences(combinedCode, "if (item0 is null)"), Is.EqualTo(4));
+        Assert.That(CountOccurrences(combinedCode, "if (kvp0.Value is null)"), Is.EqualTo(4));
+    }
+
+    private static int CountOccurrences(string source, string substring)
+    {
+        int count = 0;
+        int index = 0;
+        while ((index = source.IndexOf(substring, index, StringComparison.Ordinal)) >= 0)
+        {
+            count++;
+            index += substring.Length;
+        }
+        return count;
+    }
+
     private static (IEnumerable<string> code, ImmutableArray<Diagnostic> diagnostics) Generate(string code, params MetadataReference[] extraReferences)
     {
         List<MetadataReference> references = AppDomain.CurrentDomain

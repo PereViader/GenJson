@@ -423,5 +423,69 @@ namespace GenJson.Tests
             long allocated = after - before;
             Assert.That(allocated, Is.LessThanOrEqualTo(32));
         }
+
+        [Test]
+        public void TestNullElementsInCollectionsAndDictionaries_SerializeRoundTrip()
+        {
+            var model = new NullCollectionElementsModel
+            {
+                Strings = new List<string?> { "hello", null, "world" },
+                Children = new NullCollectionChild?[]
+                {
+                    new NullCollectionChild { Name = "first" },
+                    null,
+                    new NullCollectionChild { Name = "third" }
+                },
+                ChildDict = new Dictionary<string, NullCollectionChild?>
+                {
+                    ["a"] = new NullCollectionChild { Name = "alpha" },
+                    ["b"] = null
+                },
+                NullableInts = new List<int?> { 1, null, 3 }
+            };
+
+            const string expectedJson = """{"Strings":["hello",null,"world"],"Children":[{"Name":"first"},null,{"Name":"third"}],"ChildDict":{"a":{"Name":"alpha"},"b":null},"NullableInts":[1,null,3]}""";
+
+            // UTF-16
+            var json = model.ToJson();
+            Assert.That(model.CalculateJsonSize(), Is.EqualTo(json.Length));
+            Assert.That(json, Is.EqualTo(expectedJson));
+            Assert.That(json, Does.Not.Contain('\0'));
+
+            var parsed = NullCollectionElementsModel.FromJson(json);
+            Assert.That(parsed, Is.Not.Null);
+            Assert.That(parsed!.Strings, Is.EqualTo(new string?[] { "hello", null, "world" }));
+            Assert.That(parsed.Children, Is.Not.Null);
+            Assert.That(parsed.Children!.Length, Is.EqualTo(3));
+            Assert.That(parsed.Children[0]?.Name, Is.EqualTo("first"));
+            Assert.That(parsed.Children[1], Is.Null);
+            Assert.That(parsed.Children[2]?.Name, Is.EqualTo("third"));
+            Assert.That(parsed.ChildDict, Is.Not.Null);
+            Assert.That(parsed.ChildDict!.Count, Is.EqualTo(2));
+            Assert.That(parsed.ChildDict["a"]?.Name, Is.EqualTo("alpha"));
+            Assert.That(parsed.ChildDict["b"], Is.Null);
+            Assert.That(parsed.NullableInts, Is.EqualTo(new int?[] { 1, null, 3 }));
+
+            // UTF-8
+            var utf8 = model.ToJsonUtf8();
+            Assert.That(model.CalculateJsonSizeUtf8(), Is.EqualTo(utf8.Length));
+            Assert.That(Encoding.UTF8.GetString(utf8), Is.EqualTo(expectedJson));
+            Assert.That(utf8, Does.Not.Contain((byte)0));
+
+            var parsedUtf8 = NullCollectionElementsModel.FromJsonUtf8(utf8);
+            Assert.That(parsedUtf8, Is.Not.Null);
+            Assert.That(parsedUtf8!.Strings, Is.EqualTo(new string?[] { "hello", null, "world" }));
+            Assert.That(parsedUtf8.Children, Is.Not.Null);
+            Assert.That(parsedUtf8.Children!.Length, Is.EqualTo(3));
+            Assert.That(parsedUtf8.Children[0]?.Name, Is.EqualTo("first"));
+            Assert.That(parsedUtf8.Children[1], Is.Null);
+            Assert.That(parsedUtf8.Children[2]?.Name, Is.EqualTo("third"));
+            Assert.That(parsedUtf8.ChildDict, Is.Not.Null);
+            Assert.That(parsedUtf8.ChildDict!.Count, Is.EqualTo(2));
+            Assert.That(parsedUtf8.ChildDict["a"]?.Name, Is.EqualTo("alpha"));
+            Assert.That(parsedUtf8.ChildDict["b"], Is.Null);
+            Assert.That(parsedUtf8.NullableInts, Is.EqualTo(new int?[] { 1, null, 3 }));
+        }
     }
 }
+
