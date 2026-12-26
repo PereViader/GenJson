@@ -177,4 +177,71 @@ public class TestPolymorphic
         var utf8Obj2Json = utf8Obj2.ToJsonUtf8(useCountOptimization: true);
         Assert.That(utf8Obj2Json, Is.EqualTo(utf8Expected));
     }
+
+    [Test]
+    public void TestEscapedPolymorphicNames()
+    {
+        var cases = new (EscapedPolymorphicBase Obj, string Expected)[]
+        {
+            (
+                new EscapedPolymorphicSpecialDerived(42),
+                """{"$type\"\\\n\t\u0001\u0000\uffff":"der\"\\v\b\f\n\r\t\u0001\u0000\uffffé","Value":42}"""
+            ),
+            (
+                new EscapedPolymorphicQuotedDerived(7),
+                """{"$type\"\\\n\t\u0001\u0000\uffff":"\"quoted\"","Value":7}"""
+            ),
+            (
+                new EscapedPolymorphicEmptyDerived(9),
+                """{"$type\"\\\n\t\u0001\u0000\uffff":"","Value":9}"""
+            ),
+        };
+
+        foreach (var (obj, expected) in cases)
+        {
+            var json = obj.ToJson();
+            Assert.That(obj.CalculateJsonSize(), Is.EqualTo(json.Length));
+            Assert.That(json, Is.EqualTo(expected));
+
+            var parsed = EscapedPolymorphicBase.FromJson(json)!;
+            Assert.That(parsed, Is.Not.Null);
+            Assert.That(parsed.GetType(), Is.EqualTo(obj.GetType()));
+            Assert.That(parsed.ToJson(), Is.EqualTo(expected));
+
+            var utf8 = obj.ToJsonUtf8();
+            Assert.That(obj.CalculateJsonSizeUtf8(), Is.EqualTo(utf8.Length));
+            Assert.That(utf8, Is.EqualTo(System.Text.Encoding.UTF8.GetBytes(expected)));
+
+            var parsedUtf8 = EscapedPolymorphicBase.FromJsonUtf8(utf8)!;
+            Assert.That(parsedUtf8, Is.Not.Null);
+            Assert.That(parsedUtf8.GetType(), Is.EqualTo(obj.GetType()));
+            Assert.That(parsedUtf8.ToJsonUtf8(), Is.EqualTo(utf8));
+        }
+
+        // Also verify escaped discriminator key + value when discriminator is NOT the first property
+        var reordered = """{"Value":42,"$type\"\\\n\t\u0001\u0000\uffff":"\"quoted\""}""";
+        var parsedReordered = EscapedPolymorphicBase.FromJson(reordered) as EscapedPolymorphicQuotedDerived;
+        Assert.That(parsedReordered, Is.Not.Null);
+        Assert.That(parsedReordered!.Value, Is.EqualTo(42));
+
+        var parsedReorderedUtf8 = EscapedPolymorphicBase.FromJsonUtf8(System.Text.Encoding.UTF8.GetBytes(reordered)) as EscapedPolymorphicQuotedDerived;
+        Assert.That(parsedReorderedUtf8, Is.Not.Null);
+        Assert.That(parsedReorderedUtf8!.Value, Is.EqualTo(42));
+    }
 }
+
+[GenJson]
+[GenJsonPolymorphic("$type\"\\\n\t\u0001\0\uffff")]
+[GenJsonDerivedType(typeof(EscapedPolymorphicSpecialDerived), "der\"\\v\b\f\n\r\t\u0001\0\uffffé")]
+[GenJsonDerivedType(typeof(EscapedPolymorphicQuotedDerived), "\"quoted\"")]
+[GenJsonDerivedType(typeof(EscapedPolymorphicEmptyDerived), "")]
+public abstract partial record EscapedPolymorphicBase;
+
+[GenJson]
+public partial record EscapedPolymorphicSpecialDerived(int Value) : EscapedPolymorphicBase;
+
+[GenJson]
+public partial record EscapedPolymorphicQuotedDerived(int Value) : EscapedPolymorphicBase;
+
+[GenJson]
+public partial record EscapedPolymorphicEmptyDerived(int Value) : EscapedPolymorphicBase;
