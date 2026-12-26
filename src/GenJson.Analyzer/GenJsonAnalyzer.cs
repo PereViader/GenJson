@@ -105,11 +105,13 @@ namespace GenJson.Analyzer
             }
 
             // Check GenJsonConverterAttribute on type declaration
-            var converterAttr = symbol.GetAttributes().FirstOrDefault(a => a.AttributeClass?.ToDisplayString() == "GenJson.GenJsonConverterAttribute");
-            if (converterAttr != null)
+            foreach (var converterAttr in symbol.GetAttributes())
             {
-                ValidateConverter(context, symbol, converterAttr.ApplicationSyntaxReference?.GetSyntax()?.GetLocation() ?? typeDecl.Identifier.GetLocation());
-                CheckMissingConverterMembers(context, typeDecl, symbol, converterAttr);
+                if (converterAttr.AttributeClass?.ToDisplayString() == "GenJson.GenJsonConverterAttribute")
+                {
+                    ValidateConverter(context, symbol, converterAttr.ApplicationSyntaxReference?.GetSyntax(context.CancellationToken)?.GetLocation() ?? typeDecl.Identifier.GetLocation());
+                    CheckMissingConverterMembers(context, typeDecl, symbol, converterAttr);
+                }
             }
 
             // Check GenJsonSerializableAttribute rules
@@ -143,11 +145,7 @@ namespace GenJson.Analyzer
             var symbol = context.SemanticModel.GetDeclaredSymbol(propertyDecl, context.CancellationToken);
             if (symbol == null) return;
 
-            var converterAttr = symbol.GetAttributes().FirstOrDefault(a => a.AttributeClass?.ToDisplayString() == "GenJson.GenJsonConverterAttribute");
-            if (converterAttr != null && converterAttr.ConstructorArguments.Length == 1 && converterAttr.ConstructorArguments[0].Value is ITypeSymbol converterType)
-            {
-                ValidateConverter(context, converterType, converterAttr.ApplicationSyntaxReference?.GetSyntax()?.GetLocation() ?? propertyDecl.Identifier.GetLocation());
-            }
+            ValidateConverterAttributes(context, symbol, propertyDecl.Identifier.GetLocation());
         }
 
         private static void AnalyzeFieldDeclaration(SyntaxNodeAnalysisContext context)
@@ -158,11 +156,7 @@ namespace GenJson.Analyzer
                 var symbol = context.SemanticModel.GetDeclaredSymbol(variable, context.CancellationToken);
                 if (symbol == null) continue;
 
-                var converterAttr = symbol.GetAttributes().FirstOrDefault(a => a.AttributeClass?.ToDisplayString() == "GenJson.GenJsonConverterAttribute");
-                if (converterAttr != null && converterAttr.ConstructorArguments.Length == 1 && converterAttr.ConstructorArguments[0].Value is ITypeSymbol converterType)
-                {
-                    ValidateConverter(context, converterType, converterAttr.ApplicationSyntaxReference?.GetSyntax()?.GetLocation() ?? variable.Identifier.GetLocation());
-                }
+                ValidateConverterAttributes(context, symbol, variable.Identifier.GetLocation());
             }
         }
 
@@ -172,10 +166,19 @@ namespace GenJson.Analyzer
             var symbol = context.SemanticModel.GetDeclaredSymbol(paramSyntax, context.CancellationToken);
             if (symbol == null) return;
 
-            var converterAttr = symbol.GetAttributes().FirstOrDefault(a => a.AttributeClass?.ToDisplayString() == "GenJson.GenJsonConverterAttribute");
-            if (converterAttr != null && converterAttr.ConstructorArguments.Length == 1 && converterAttr.ConstructorArguments[0].Value is ITypeSymbol converterType)
+            ValidateConverterAttributes(context, symbol, paramSyntax.Identifier.GetLocation());
+        }
+
+        private static void ValidateConverterAttributes(SyntaxNodeAnalysisContext context, ISymbol symbol, Location fallbackLocation)
+        {
+            foreach (var converterAttr in symbol.GetAttributes())
             {
-                ValidateConverter(context, converterType, converterAttr.ApplicationSyntaxReference?.GetSyntax()?.GetLocation() ?? paramSyntax.Identifier.GetLocation());
+                if (converterAttr.AttributeClass?.ToDisplayString() == "GenJson.GenJsonConverterAttribute" &&
+                    converterAttr.ConstructorArguments.Length == 1 &&
+                    converterAttr.ConstructorArguments[0].Value is ITypeSymbol converterType)
+                {
+                    ValidateConverter(context, converterType, converterAttr.ApplicationSyntaxReference?.GetSyntax(context.CancellationToken)?.GetLocation() ?? fallbackLocation);
+                }
             }
         }
 
@@ -234,12 +237,6 @@ namespace GenJson.Analyzer
                         }
                     }
                 }
-            }
-
-            // Referenced assemblies
-            foreach (var refAssembly in compilation.SourceModule.ReferencedAssemblySymbols)
-            {
-                FindConverters(refAssembly.GlobalNamespace, mappings);
             }
 
             return new ConverterRegistry(mappings);
