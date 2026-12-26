@@ -1095,6 +1095,98 @@ namespace GenJson.Tests
         }
 
         [Test]
+        public void TryParseDoubleAndFloat_CharSpan_NamedLiterals_AndInvalid()
+        {
+            const string plusInf = """
+                "+Infinity"
+                """;
+            const string inf = """
+                "Infinity"
+                """;
+            const string minusInf = """
+                "-Infinity"
+                """;
+            const string nan = """
+                "NaN"
+                """;
+            const string plusNaN = """
+                "+NaN"
+                """;
+            const string minusNaN = """
+                "-NaN"
+                """;
+            const string unquotedPlus = "+123";
+
+            // Double - valid named literals
+            int idx = 0;
+            Assert.That(GenJsonParser.TryParseDouble(plusInf.AsSpan(), ref idx, out double d), Is.True);
+            Assert.That(double.IsPositiveInfinity(d), Is.True);
+            Assert.That(idx, Is.EqualTo(plusInf.Length));
+
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseDouble(inf.AsSpan(), ref idx, out d), Is.True);
+            Assert.That(double.IsPositiveInfinity(d), Is.True);
+            Assert.That(idx, Is.EqualTo(inf.Length));
+
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseDouble(minusInf.AsSpan(), ref idx, out d), Is.True);
+            Assert.That(double.IsNegativeInfinity(d), Is.True);
+            Assert.That(idx, Is.EqualTo(minusInf.Length));
+
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseDouble(nan.AsSpan(), ref idx, out d), Is.True);
+            Assert.That(double.IsNaN(d), Is.True);
+            Assert.That(idx, Is.EqualTo(nan.Length));
+
+            // Double - rejected literals
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseDouble(plusNaN.AsSpan(), ref idx, out d), Is.False);
+            Assert.That(idx, Is.EqualTo(0));
+
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseDouble(minusNaN.AsSpan(), ref idx, out d), Is.False);
+            Assert.That(idx, Is.EqualTo(0));
+
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseDouble(unquotedPlus.AsSpan(), ref idx, out d), Is.False);
+            Assert.That(idx, Is.EqualTo(0));
+
+            // Float - valid named literals
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseFloat(plusInf.AsSpan(), ref idx, out float f), Is.True);
+            Assert.That(float.IsPositiveInfinity(f), Is.True);
+            Assert.That(idx, Is.EqualTo(plusInf.Length));
+
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseFloat(inf.AsSpan(), ref idx, out f), Is.True);
+            Assert.That(float.IsPositiveInfinity(f), Is.True);
+            Assert.That(idx, Is.EqualTo(inf.Length));
+
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseFloat(minusInf.AsSpan(), ref idx, out f), Is.True);
+            Assert.That(float.IsNegativeInfinity(f), Is.True);
+            Assert.That(idx, Is.EqualTo(minusInf.Length));
+
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseFloat(nan.AsSpan(), ref idx, out f), Is.True);
+            Assert.That(float.IsNaN(f), Is.True);
+            Assert.That(idx, Is.EqualTo(nan.Length));
+
+            // Float - rejected literals
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseFloat(plusNaN.AsSpan(), ref idx, out f), Is.False);
+            Assert.That(idx, Is.EqualTo(0));
+
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseFloat(minusNaN.AsSpan(), ref idx, out f), Is.False);
+            Assert.That(idx, Is.EqualTo(0));
+
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseFloat(unquotedPlus.AsSpan(), ref idx, out f), Is.False);
+            Assert.That(idx, Is.EqualTo(0));
+        }
+
+        [Test]
         public void TryParse_SpanParserHelpers_Correctness()
         {
             // Guid
