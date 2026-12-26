@@ -7,6 +7,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using GenJson.RoslynShared;
 
 namespace GenJson.Analyzer
 {
@@ -87,7 +88,7 @@ namespace GenJson.Analyzer
             if (symbol == null) return;
 
             // Check GenJsonAttribute rules
-            var hasGenJson = symbol.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "GenJson.GenJsonAttribute");
+            var hasGenJson = TypeSymbolHelpers.HasGenJsonAttribute(symbol);
             if (hasGenJson)
             {
                 bool isStatic = typeDecl.Modifiers.Any(SyntaxKind.StaticKeyword);
@@ -130,7 +131,7 @@ namespace GenJson.Analyzer
                 if (serializableAttr.ConstructorArguments.Length == 1 && serializableAttr.ConstructorArguments[0].Value is ITypeSymbol typeSymbolArg)
                 {
                     var registry = BuildRegistry(context.Compilation);
-                    if (!IsSupportedType(typeSymbolArg, context.Compilation, registry))
+                    if (!TypeSymbolHelpers.IsSupportedType(typeSymbolArg, registry))
                     {
                         var attrLocation = serializableAttr.ApplicationSyntaxReference?.GetSyntax()?.GetLocation() ?? errorLocation;
                         context.ReportDiagnostic(Diagnostic.Create(GENJSON004, attrLocation, typeSymbolArg.ToDisplayString()));
@@ -273,142 +274,6 @@ namespace GenJson.Analyzer
             }
         }
 
-        // Support methods for checking supported types
-        private static bool IsSupportedType(ITypeSymbol type, Compilation compilation, ConverterRegistry registry)
-        {
-            if (type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T &&
-                type is INamedTypeSymbol { TypeArguments.Length: > 0 } namedRaw)
-            {
-                return IsSupportedType(namedRaw.TypeArguments[0], compilation, registry);
-            }
-
-            switch (type.SpecialType)
-            {
-                case SpecialType.System_String:
-                case SpecialType.System_Boolean:
-                case SpecialType.System_Char:
-                case SpecialType.System_Single:
-                case SpecialType.System_Double:
-                case SpecialType.System_Decimal:
-                case SpecialType.System_Int32:
-                case SpecialType.System_UInt32:
-                case SpecialType.System_Int64:
-                case SpecialType.System_UInt64:
-                case SpecialType.System_Int16:
-                case SpecialType.System_UInt16:
-                case SpecialType.System_Byte:
-                case SpecialType.System_SByte:
-                    return true;
-            }
-
-            var typeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            if (typeName == "global::System.Guid" || typeName == "System.Guid" ||
-                typeName == "global::System.DateTime" || typeName == "System.DateTime" ||
-                typeName == "global::System.TimeSpan" || typeName == "System.TimeSpan" ||
-                typeName == "global::System.DateTimeOffset" || typeName == "System.DateTimeOffset" ||
-                typeName == "global::System.Version" || typeName == "System.Version" ||
-                typeName == "global::System.Uri" || typeName == "System.Uri")
-            {
-                return true;
-            }
-
-            if (type.TypeKind == TypeKind.Enum)
-            {
-                return true;
-            }
-
-            if (type.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "GenJson.GenJsonAttribute"))
-            {
-                return true;
-            }
-
-            var targetTypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            if (registry.GetConverterForType(targetTypeName) != null)
-            {
-                return true;
-            }
-
-            if (TryGetDictionaryTypes(type, out var keyType, out var valueType))
-            {
-                return IsSupportedType(keyType!, compilation, registry) && IsSupportedType(valueType!, compilation, registry);
-            }
-
-            var resolvedElementType = GetEnumerableElementType(type);
-            if (resolvedElementType != null)
-            {
-                return IsSupportedType(resolvedElementType, compilation, registry);
-            }
-
-            return false;
-        }
-
-        private static bool TryGetDictionaryTypes(ITypeSymbol type, out ITypeSymbol? keyType, out ITypeSymbol? valueType)
-        {
-            keyType = null;
-            valueType = null;
-
-            if (type is INamedTypeSymbol namedType)
-            {
-                if (IsDictionary(namedType))
-                {
-                    keyType = namedType.TypeArguments[0];
-                    valueType = namedType.TypeArguments[1];
-                    return true;
-                }
-
-                var dictInterface = namedType.AllInterfaces.FirstOrDefault(IsDictionary);
-                if (dictInterface != null)
-                {
-                    keyType = dictInterface.TypeArguments[0];
-                    valueType = dictInterface.TypeArguments[1];
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        private static bool IsDictionary(INamedTypeSymbol type)
-        {
-            return type.OriginalDefinition.ContainingNamespace?.ToDisplayString() == "System.Collections.Generic" &&
-                   type.OriginalDefinition.Name == "IDictionary" &&
-                   type.OriginalDefinition.Arity == 2;
-        }
-
-        private static bool IsCollection(INamedTypeSymbol type)
-        {
-            return type.OriginalDefinition.ContainingNamespace?.ToDisplayString() == "System.Collections.Generic" &&
-                   type.OriginalDefinition.Name == "ICollection" &&
-                   type.OriginalDefinition.Arity == 1;
-        }
-
-        private static ITypeSymbol? GetEnumerableElementType(ITypeSymbol type)
-        {
-            switch (type)
-            {
-                case IArrayTypeSymbol arrayType:
-                    return arrayType.ElementType;
-
-                case INamedTypeSymbol namedTypeSym:
-                    {
-                        if (IsCollection(namedTypeSym))
-                        {
-                            return namedTypeSym.TypeArguments[0];
-                        }
-
-                        var collInterface = namedTypeSym.AllInterfaces.FirstOrDefault(IsCollection);
-                        if (collInterface != null)
-                        {
-                            return collInterface.TypeArguments[0];
-                        }
-
-                        break;
-                    }
-            }
-
-            return null;
-        }
-
         private static void CheckMissingConverterMembers(SyntaxNodeAnalysisContext context, TypeDeclarationSyntax typeDecl, INamedTypeSymbol symbol, AttributeData converterAttr)
         {
             if (converterAttr.ConstructorArguments.Length == 1 && converterAttr.ConstructorArguments[0].Value is ITypeSymbol targetType)
@@ -494,37 +359,6 @@ namespace GenJson.Analyzer
                           m.Parameters.Length == 2 && 
                           m.Parameters[1].RefKind == RefKind.Ref &&
                           IsTargetOrNullableTarget(m.ReturnType, targetType));
-        }
-    }
-
-    internal struct ConverterMapping
-    {
-        public string TargetTypeName { get; }
-        public string ConverterTypeName { get; }
-
-        public ConverterMapping(string targetTypeName, string converterTypeName)
-        {
-            TargetTypeName = targetTypeName;
-            ConverterTypeName = converterTypeName;
-        }
-    }
-
-    internal class ConverterRegistry
-    {
-        private readonly Dictionary<string, string> _map;
-
-        public ConverterRegistry(List<ConverterMapping> mappings)
-        {
-            _map = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var mapping in mappings)
-            {
-                _map[mapping.TargetTypeName] = mapping.ConverterTypeName;
-            }
-        }
-
-        public string? GetConverterForType(string targetTypeName)
-        {
-            return _map.TryGetValue(targetTypeName, out var converterTypeName) ? converterTypeName : null;
         }
     }
 }

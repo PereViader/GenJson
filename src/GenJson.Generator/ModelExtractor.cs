@@ -5,6 +5,7 @@ using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using GenJson.RoslynShared;
 
 namespace GenJson.Generator;
 
@@ -272,7 +273,7 @@ internal static class ModelExtractor
         var checkBase = typeSymbol.BaseType;
         while (checkBase != null && checkBase.SpecialType != SpecialType.System_Object)
         {
-            if (HasGenJsonAttribute(checkBase))
+            if (TypeSymbolHelpers.HasGenJsonAttribute(checkBase))
             {
                 hasGenJsonBase = true;
                 break;
@@ -452,10 +453,5 @@ internal static class ModelExtractor
             default:
                 return name;
         }
-    }
-
-    internal static bool HasGenJsonAttribute(ITypeSymbol type)
-    {
-        return type.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "GenJson.GenJsonAttribute");
     }
 }

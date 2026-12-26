@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using GenJson.RoslynShared;
 
 namespace GenJson.Generator;
 
@@ -128,12 +129,12 @@ internal static class TypeClassifier
                 return GenJsonDataType.Uri.Instance;
         }
 
-        if (ModelExtractor.HasGenJsonAttribute(type))
+        if (TypeSymbolHelpers.HasGenJsonAttribute(type))
         {
             return new GenJsonDataType.Object(typeName);
         }
 
-        if (TryGetDictionaryTypes(type, out var keyType, out var valueType))
+        if (TypeSymbolHelpers.TryGetDictionaryTypes(type, out var keyType, out var valueType))
         {
             ITypeSymbol? keyConverterOverride = null;
             ITypeSymbol? valueConverterOverride = null;
@@ -206,7 +207,7 @@ internal static class TypeClassifier
                 hasCapacityConstructor);
         }
 
-        ITypeSymbol? resolvedElementType = GetEnumerableElementType(type);
+        ITypeSymbol? resolvedElementType = TypeSymbolHelpers.GetEnumerableElementType(type);
         if (resolvedElementType != null)
         {
             ITypeSymbol? elementConverterOverride = null;
@@ -296,75 +297,6 @@ internal static class TypeClassifier
             }
         }
         return false;
-    }
-
-    internal static bool TryGetDictionaryTypes(ITypeSymbol type, out ITypeSymbol? keyType, out ITypeSymbol? valueType)
-    {
-        keyType = null;
-        valueType = null;
-
-        if (type is INamedTypeSymbol namedType)
-        {
-            if (IsDictionary(namedType))
-            {
-                keyType = namedType.TypeArguments[0];
-                valueType = namedType.TypeArguments[1];
-                return true;
-            }
-
-            // Check interfaces
-            var dictInterface = namedType.AllInterfaces.FirstOrDefault(IsDictionary);
-
-            if (dictInterface != null)
-            {
-                keyType = dictInterface.TypeArguments[0];
-                valueType = dictInterface.TypeArguments[1];
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    internal static bool IsDictionary(INamedTypeSymbol type)
-    {
-        return type.OriginalDefinition.ContainingNamespace?.ToDisplayString() == "System.Collections.Generic" &&
-               type.OriginalDefinition.Name == "IDictionary" &&
-               type.OriginalDefinition.Arity == 2;
-    }
-
-    internal static bool IsCollection(INamedTypeSymbol type)
-    {
-        return type.OriginalDefinition.ContainingNamespace?.ToDisplayString() == "System.Collections.Generic" &&
-               type.OriginalDefinition.Name == "ICollection" &&
-               type.OriginalDefinition.Arity == 1;
-    }
-
-    internal static ITypeSymbol? GetEnumerableElementType(ITypeSymbol type)
-    {
-        switch (type)
-        {
-            case IArrayTypeSymbol arrayType:
-                return arrayType.ElementType;
-
-            case INamedTypeSymbol namedTypeSym:
-                {
-                    if (IsCollection(namedTypeSym))
-                    {
-                        return namedTypeSym.TypeArguments[0];
-                    }
-
-                    var collInterface = namedTypeSym.AllInterfaces.FirstOrDefault(IsCollection);
-                    if (collInterface != null)
-                    {
-                        return collInterface.TypeArguments[0];
-                    }
-
-                    break;
-                }
-        }
-
-        return null;
     }
 
     internal static string GetPrimitiveParserName(string typeName)
