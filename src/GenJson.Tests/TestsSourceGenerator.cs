@@ -181,7 +181,65 @@ namespace MyTest
         Assert.That(generated.diagnostics, Is.Empty);
         
         var combinedCode = string.Join("\n", generated.code);
-        Assert.That(combinedCode, Does.Not.Contain("System.Enum.IsDefined<"));
+        Assert.That(combinedCode, Does.Not.Contain("Enum.IsDefined"));
+        Assert.That(combinedCode, Does.Contain("switch ((global::MyTest.MyEnum)"));
+    }
+
+    [Test]
+    public void NumericEnumSwitchNoBoxingAndEdgeCasesTest()
+    {
+        var code = """
+using System.Collections.Generic;
+using GenJson;
+
+namespace MyTest
+{
+    public enum AliasedEnum
+    {
+        First = 1,
+        AliasOfFirst = 1,
+        Second = 2
+    }
+
+    public enum EmptyEnum
+    {
+    }
+
+    [GenJsonEnumFallback((EmptyFallbackEnum)0)]
+    public enum EmptyFallbackEnum
+    {
+    }
+
+    [GenJsonEnumFallback(Unknown)]
+    public enum FallbackEnum
+    {
+        Unknown = 0,
+        One = 1
+    }
+
+    [GenJson]
+    public partial class EnumEdgeCasesHolder
+    {
+        public AliasedEnum Aliased { get; set; }
+        public EmptyEnum Empty { get; set; }
+        public EmptyFallbackEnum EmptyFallback { get; set; }
+        public FallbackEnum Fallback { get; set; }
+        public Dictionary<AliasedEnum, int>? AliasedDict { get; set; }
+        public Dictionary<EmptyEnum, int>? EmptyDict { get; set; }
+        public Dictionary<EmptyFallbackEnum, int>? EmptyFallbackDict { get; set; }
+        public Dictionary<FallbackEnum, int>? FallbackDict { get; set; }
+    }
+}
+""";
+
+        var generated = Generate(code);
+        Assert.That(generated.diagnostics, Is.Empty);
+
+        var combinedCode = string.Join("\n", generated.code);
+        Assert.That(combinedCode, Does.Not.Contain("Enum.IsDefined"));
+        Assert.That(combinedCode, Does.Contain("switch ((global::MyTest.AliasedEnum)"));
+        Assert.That(combinedCode, Does.Contain("case global::MyTest.AliasedEnum.First:"));
+        Assert.That(combinedCode, Does.Not.Contain("case global::MyTest.AliasedEnum.AliasOfFirst:"));
     }
 
     [Test]
