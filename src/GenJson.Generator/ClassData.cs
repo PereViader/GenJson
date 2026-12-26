@@ -1,8 +1,9 @@
-﻿namespace GenJson.Generator;
+namespace GenJson.Generator;
 
 public record ClassData(
     string ClassName,
     string Namespace,
+    EquatableList<ContainingTypeInfo> ContainingTypes,
     EquatableList<PropertyData> ConstructorArgs,
     EquatableList<PropertyData> InitProperties,
     EquatableList<PropertyData> AllProperties,
