@@ -270,19 +270,14 @@ namespace GenJson
             return written;
         }
 
-        public static int GetSize(DateTime value)
+        public static int GetSize(DateTime value) => value.Kind switch
         {
-            Span<char> buffer = stackalloc char[128];
-            value.TryFormat(buffer, out int written, "O", CultureInfo.InvariantCulture);
-            return written + 2;
-        }
+            DateTimeKind.Utc => 30,
+            DateTimeKind.Local => 35,
+            _ => 29
+        };
 
-        public static int GetSize(DateTimeOffset value)
-        {
-            Span<char> buffer = stackalloc char[128];
-            value.TryFormat(buffer, out int written, "O", CultureInfo.InvariantCulture);
-            return written + 2;
-        }
+        public static int GetSize(DateTimeOffset value) => 35;
 
         public static int GetSize(TimeSpan value)
         {
@@ -343,25 +338,9 @@ namespace GenJson
             return 0;
         }
 
-        public static int GetSizeUtf8(DateTime value)
-        {
-            Span<byte> buffer = stackalloc byte[128];
-            if (System.Buffers.Text.Utf8Formatter.TryFormat(value, buffer, out int written, new System.Buffers.StandardFormat('O')))
-            {
-                return written + 2;
-            }
-            return 0;
-        }
+        public static int GetSizeUtf8(DateTime value) => GetSize(value);
 
-        public static int GetSizeUtf8(DateTimeOffset value)
-        {
-            Span<byte> buffer = stackalloc byte[128];
-            if (System.Buffers.Text.Utf8Formatter.TryFormat(value, buffer, out int written, new System.Buffers.StandardFormat('O')))
-            {
-                return written + 2;
-            }
-            return 0;
-        }
+        public static int GetSizeUtf8(DateTimeOffset value) => 35;
 
         public static int GetSizeUtf8(TimeSpan value)
         {
