@@ -593,6 +593,78 @@ namespace GenJson.Tests
             Assert.That(utf8Model!.Child.Name, Is.EqualTo("ok"));
             Assert.That(utf8Model.Child.Value, Is.EqualTo(42));
         }
+
+        [TestCase("[")]
+        [TestCase("[1")]
+        [TestCase("[1,")]
+        [TestCase("[1,2")]
+        public void TestTruncatedRootList_ReturnsNull(string json)
+        {
+            Assert.That(RootIntListSerializer.FromJson(json), Is.Null);
+            Assert.That(RootIntListSerializer.FromJsonUtf8(Encoding.UTF8.GetBytes(json)), Is.Null);
+        }
+
+        [TestCase("[")]
+        [TestCase("""[{"Id":1,"Name":"A"}""")]
+        [TestCase("""[{"Id":1,"Name":"A"},""")]
+        public void TestTruncatedRootArray_ReturnsNull(string json)
+        {
+            Assert.That(RootArraySerializer.FromJson(json), Is.Null);
+            Assert.That(RootArraySerializer.FromJsonUtf8(Encoding.UTF8.GetBytes(json)), Is.Null);
+        }
+
+        [TestCase("{")]
+        [TestCase("""{"a":1""")]
+        [TestCase("""{"a":1,""")]
+        public void TestTruncatedRootDictionary_ReturnsNull(string json)
+        {
+            Assert.That(RootStringIntDictionarySerializer.FromJson(json), Is.Null);
+            Assert.That(RootStringIntDictionarySerializer.FromJsonUtf8(Encoding.UTF8.GetBytes(json)), Is.Null);
+        }
+
+        [TestCase("""{"List":[1,2""")]
+        [TestCase("""{"List":[1,2],"Array":[3,4""")]
+        [TestCase("""{"List":[1,2],"Array":[3,4],"Dictionary":{"5":6""")]
+        [TestCase("""{"List":[1,2],"Array":[3,4,],"Dictionary":{"5":6}}""")]
+        public void TestTruncatedOrMalformedNestedCollections_ReturnsNull(string json)
+        {
+            Assert.That(SkipOptimizationClass.FromJson(json), Is.Null);
+            Assert.That(SkipOptimizationClass.FromJsonUtf8(Encoding.UTF8.GetBytes(json)), Is.Null);
+        }
+
+        [TestCase("""{"$List":2,"List":[1,2],"$Array":1,"Array":[3,4],"$Dictionary":1,"Dictionary":{"5":6}}""")]
+        [TestCase("""{"$List":0,"List":[],"$Array":0,"Array":[1],"$Dictionary":0,"Dictionary":{}}""")]
+        public void TestArrayCountTooSmall_ReturnsNull(string json)
+        {
+            Assert.That(SkipOptimizationClass.FromJson(json, useCountOptimization: true), Is.Null);
+            Assert.That(SkipOptimizationClass.FromJsonUtf8(Encoding.UTF8.GetBytes(json), useCountOptimization: true), Is.Null);
+        }
+
+        [TestCase("""{"$List":2,"List":[1,2],"$Array":3,"Array":[3,4],"$Dictionary":1,"Dictionary":{"5":6}}""")]
+        [TestCase("""{"$List":0,"List":[],"$Array":2,"Array":[],"$Dictionary":0,"Dictionary":{}}""")]
+        public void TestArrayCountTooLarge_ReturnsNull(string json)
+        {
+            Assert.That(SkipOptimizationClass.FromJson(json, useCountOptimization: true), Is.Null);
+            Assert.That(SkipOptimizationClass.FromJsonUtf8(Encoding.UTF8.GetBytes(json), useCountOptimization: true), Is.Null);
+        }
+
+        [Test]
+        public void TestArrayCountZeroEmpty_DeserializesSuccessfully()
+        {
+            var json = """{"$List":0,"List":[],"$Array":0,"Array":[],"$Dictionary":0,"Dictionary":{}}""";
+
+            var obj = SkipOptimizationClass.FromJson(json, useCountOptimization: true);
+            Assert.That(obj, Is.Not.Null);
+            Assert.That(obj!.List, Is.Empty);
+            Assert.That(obj.Array, Is.Empty);
+            Assert.That(obj.Dictionary, Is.Empty);
+
+            var utf8Obj = SkipOptimizationClass.FromJsonUtf8(Encoding.UTF8.GetBytes(json), useCountOptimization: true);
+            Assert.That(utf8Obj, Is.Not.Null);
+            Assert.That(utf8Obj!.List, Is.Empty);
+            Assert.That(utf8Obj.Array, Is.Empty);
+            Assert.That(utf8Obj.Dictionary, Is.Empty);
+        }
     }
 }
 

@@ -1151,8 +1151,15 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
                     }
 
                     string itemIndexVar = $"itemIndex{depth}";
+                    if (e.IsArray)
+                    {
+                        sb.Append(scopedIndent);
+                        sb.AppendLine($"var {itemIndexVar} = 0;");
+                    }
+
+                    string closedVar = $"_closed{depth}";
                     sb.Append(scopedIndent);
-                    sb.AppendLine($"var {itemIndexVar} = 0;");
+                    sb.AppendLine($"bool {closedVar} = false;");
 
                     sb.Append(scopedIndent);
                     sb.AppendLine("while (index < json.Length)");
@@ -1166,15 +1173,28 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
                     sb.AppendLine();
                     sb.Append(loopIndent);
                     sb.AppendLine("{");
+                    if (e.IsArray)
+                    {
+                        sb.Append(loopIndent + "    ");
+                        sb.AppendLine($"if ({itemIndexVar} != {listVar}.Length) return null;");
+                    }
                     sb.Append(loopIndent + "    ");
                     sb.AppendLine("index++;");
                     sb.Append(loopIndent + "    ");
                     sb.Append(targetVar);
                     sb.AppendLine($" = {listVar};");
                     sb.Append(loopIndent + "    ");
+                    sb.AppendLine($"{closedVar} = true;");
+                    sb.Append(loopIndent + "    ");
                     sb.AppendLine("break;");
                     sb.Append(loopIndent);
                     sb.AppendLine("}");
+
+                    if (e.IsArray)
+                    {
+                        sb.Append(loopIndent);
+                        sb.AppendLine($"if ({itemIndexVar} >= {listVar}.Length) return null;");
+                    }
 
                     string itemVar = $"item{depth}";
                     sb.Append(loopIndent);
@@ -1231,6 +1251,8 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
                     sb.AppendLine("}");
                     sb.Append(scopedIndent);
                     sb.AppendLine("}");
+                    sb.Append(scopedIndent);
+                    sb.AppendLine($"if (!{closedVar}) return null;");
                     sb.Append(indent);
                     sb.AppendLine("}");
                 }
@@ -1270,6 +1292,10 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
                         sb.AppendLine($"var {dictVar} = new {d.ConstructionTypeName}();");
                     }
 
+                    string closedVar = $"_closed{depth}";
+                    sb.Append(scopedIndent);
+                    sb.AppendLine($"bool {closedVar} = false;");
+
                     sb.Append(scopedIndent);
                     sb.AppendLine("while (index < json.Length)");
                     sb.Append(scopedIndent);
@@ -1287,6 +1313,8 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
                     sb.Append(loopIndent + "    ");
                     sb.Append(targetVar);
                     sb.AppendLine($" = {dictVar};");
+                    sb.Append(loopIndent + "    ");
+                    sb.AppendLine($"{closedVar} = true;");
                     sb.Append(loopIndent + "    ");
                     sb.AppendLine("break;");
                     sb.Append(loopIndent);
@@ -1538,6 +1566,8 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
 
                     sb.Append(scopedIndent);
                     sb.AppendLine("}");
+                    sb.Append(scopedIndent);
+                    sb.AppendLine($"if (!{closedVar}) return null;");
                     sb.Append(indent);
                     sb.AppendLine("}");
                 }
