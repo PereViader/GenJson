@@ -363,7 +363,9 @@ namespace GenJson
                             unescaped = ParseHexFour(json.Slice(index, 4));
                             index += 4;
                             break;
-                        default: unescaped = c; break;
+                        default:
+                            index = originalIndex;
+                            return false;
                     }
 
                     if (expectedIndex >= expected.Length || expected[expectedIndex++] != unescaped)
@@ -472,17 +474,11 @@ namespace GenJson
 
         public static bool TryParseInt(ReadOnlySpan<char> json, ref int index, [NotNullWhen(true)] out int? result)
         {
-            var start = index;
-            if (index < json.Length && json[index] == '-') index++;
-            while (index < json.Length && (char.IsDigit(json[index]))) index++;
-            var slice = json.Slice(start, index - start);
-            if (int.TryParse(slice, NumberStyles.Integer, CultureInfo.InvariantCulture, out var varRes))
+            if (TryParseInt(json, ref index, out int val))
             {
-                result = varRes;
+                result = val;
                 return true;
             }
-
-            index = start;
             result = null;
             return false;
         }
@@ -492,24 +488,42 @@ namespace GenJson
             var start = index;
             if (index < json.Length && json[index] == '-') index++;
             while (index < json.Length && (char.IsDigit(json[index]))) index++;
-            var slice = json.Slice(start, index - start);
-            if (int.TryParse(slice, NumberStyles.Integer, CultureInfo.InvariantCulture, out result)) return true;
+            if (index > start)
+            {
+                var slice = json.Slice(start, index - start);
+                if (int.TryParse(slice, NumberStyles.Integer, CultureInfo.InvariantCulture, out result)) return true;
+            }
             index = start;
+
+            if (index < json.Length && json[index] == '"')
+            {
+                var valueStart = index + 1;
+                var curr = valueStart;
+                if (curr < json.Length && json[curr] == '-') curr++;
+                while (curr < json.Length && (char.IsDigit(json[curr]))) curr++;
+
+                if (curr < json.Length && json[curr] == '"')
+                {
+                    var sliceFallback = json.Slice(valueStart, curr - valueStart);
+                    if (int.TryParse(sliceFallback, NumberStyles.Integer, CultureInfo.InvariantCulture, out result))
+                    {
+                        index = curr + 1;
+                        return true;
+                    }
+                }
+            }
+
+            result = default;
             return false;
         }
 
         public static bool TryParseUInt(ReadOnlySpan<char> json, ref int index, [NotNullWhen(true)] out uint? result)
         {
-            var start = index;
-            while (index < json.Length && (char.IsDigit(json[index]))) index++;
-            var slice = json.Slice(start, index - start);
-            if (uint.TryParse(slice, NumberStyles.Integer, CultureInfo.InvariantCulture, out var varRes))
+            if (TryParseUInt(json, ref index, out uint val))
             {
-                result = varRes;
+                result = val;
                 return true;
             }
-
-            index = start;
             result = null;
             return false;
         }
@@ -518,25 +532,41 @@ namespace GenJson
         {
             var start = index;
             while (index < json.Length && (char.IsDigit(json[index]))) index++;
-            var slice = json.Slice(start, index - start);
-            if (uint.TryParse(slice, NumberStyles.Integer, CultureInfo.InvariantCulture, out result)) return true;
+            if (index > start)
+            {
+                var slice = json.Slice(start, index - start);
+                if (uint.TryParse(slice, NumberStyles.Integer, CultureInfo.InvariantCulture, out result)) return true;
+            }
             index = start;
+
+            if (index < json.Length && json[index] == '"')
+            {
+                var valueStart = index + 1;
+                var curr = valueStart;
+                while (curr < json.Length && (char.IsDigit(json[curr]))) curr++;
+
+                if (curr < json.Length && json[curr] == '"')
+                {
+                    var sliceFallback = json.Slice(valueStart, curr - valueStart);
+                    if (uint.TryParse(sliceFallback, NumberStyles.Integer, CultureInfo.InvariantCulture, out result))
+                    {
+                        index = curr + 1;
+                        return true;
+                    }
+                }
+            }
+
+            result = default;
             return false;
         }
 
         public static bool TryParseShort(ReadOnlySpan<char> json, ref int index, [NotNullWhen(true)] out short? result)
         {
-            var start = index;
-            if (index < json.Length && json[index] == '-') index++;
-            while (index < json.Length && (char.IsDigit(json[index]))) index++;
-            var slice = json.Slice(start, index - start);
-            if (short.TryParse(slice, NumberStyles.Integer, CultureInfo.InvariantCulture, out var varRes))
+            if (TryParseShort(json, ref index, out short val))
             {
-                result = varRes;
+                result = val;
                 return true;
             }
-
-            index = start;
             result = null;
             return false;
         }
@@ -546,24 +576,42 @@ namespace GenJson
             var start = index;
             if (index < json.Length && json[index] == '-') index++;
             while (index < json.Length && (char.IsDigit(json[index]))) index++;
-            var slice = json.Slice(start, index - start);
-            if (short.TryParse(slice, NumberStyles.Integer, CultureInfo.InvariantCulture, out result)) return true;
+            if (index > start)
+            {
+                var slice = json.Slice(start, index - start);
+                if (short.TryParse(slice, NumberStyles.Integer, CultureInfo.InvariantCulture, out result)) return true;
+            }
             index = start;
+
+            if (index < json.Length && json[index] == '"')
+            {
+                var valueStart = index + 1;
+                var curr = valueStart;
+                if (curr < json.Length && json[curr] == '-') curr++;
+                while (curr < json.Length && (char.IsDigit(json[curr]))) curr++;
+
+                if (curr < json.Length && json[curr] == '"')
+                {
+                    var sliceFallback = json.Slice(valueStart, curr - valueStart);
+                    if (short.TryParse(sliceFallback, NumberStyles.Integer, CultureInfo.InvariantCulture, out result))
+                    {
+                        index = curr + 1;
+                        return true;
+                    }
+                }
+            }
+
+            result = default;
             return false;
         }
 
         public static bool TryParseUShort(ReadOnlySpan<char> json, ref int index, [NotNullWhen(true)] out ushort? result)
         {
-            var start = index;
-            while (index < json.Length && (char.IsDigit(json[index]))) index++;
-            var slice = json.Slice(start, index - start);
-            if (ushort.TryParse(slice, NumberStyles.Integer, CultureInfo.InvariantCulture, out var varRes))
+            if (TryParseUShort(json, ref index, out ushort val))
             {
-                result = varRes;
+                result = val;
                 return true;
             }
-
-            index = start;
             result = null;
             return false;
         }
@@ -572,24 +620,41 @@ namespace GenJson
         {
             var start = index;
             while (index < json.Length && (char.IsDigit(json[index]))) index++;
-            var slice = json.Slice(start, index - start);
-            if (ushort.TryParse(slice, NumberStyles.Integer, CultureInfo.InvariantCulture, out result)) return true;
+            if (index > start)
+            {
+                var slice = json.Slice(start, index - start);
+                if (ushort.TryParse(slice, NumberStyles.Integer, CultureInfo.InvariantCulture, out result)) return true;
+            }
             index = start;
+
+            if (index < json.Length && json[index] == '"')
+            {
+                var valueStart = index + 1;
+                var curr = valueStart;
+                while (curr < json.Length && (char.IsDigit(json[curr]))) curr++;
+
+                if (curr < json.Length && json[curr] == '"')
+                {
+                    var sliceFallback = json.Slice(valueStart, curr - valueStart);
+                    if (ushort.TryParse(sliceFallback, NumberStyles.Integer, CultureInfo.InvariantCulture, out result))
+                    {
+                        index = curr + 1;
+                        return true;
+                    }
+                }
+            }
+
+            result = default;
             return false;
         }
 
         public static bool TryParseByte(ReadOnlySpan<char> json, ref int index, [NotNullWhen(true)] out byte? result)
         {
-            var start = index;
-            while (index < json.Length && (char.IsDigit(json[index]))) index++;
-            var slice = json.Slice(start, index - start);
-            if (byte.TryParse(slice, NumberStyles.Integer, CultureInfo.InvariantCulture, out var varRes))
+            if (TryParseByte(json, ref index, out byte val))
             {
-                result = varRes;
+                result = val;
                 return true;
             }
-
-            index = start;
             result = null;
             return false;
         }
@@ -598,9 +663,31 @@ namespace GenJson
         {
             var start = index;
             while (index < json.Length && (char.IsDigit(json[index]))) index++;
-            var slice = json.Slice(start, index - start);
-            if (byte.TryParse(slice, NumberStyles.Integer, CultureInfo.InvariantCulture, out result)) return true;
+            if (index > start)
+            {
+                var slice = json.Slice(start, index - start);
+                if (byte.TryParse(slice, NumberStyles.Integer, CultureInfo.InvariantCulture, out result)) return true;
+            }
             index = start;
+
+            if (index < json.Length && json[index] == '"')
+            {
+                var valueStart = index + 1;
+                var curr = valueStart;
+                while (curr < json.Length && (char.IsDigit(json[curr]))) curr++;
+
+                if (curr < json.Length && json[curr] == '"')
+                {
+                    var sliceFallback = json.Slice(valueStart, curr - valueStart);
+                    if (byte.TryParse(sliceFallback, NumberStyles.Integer, CultureInfo.InvariantCulture, out result))
+                    {
+                        index = curr + 1;
+                        return true;
+                    }
+                }
+            }
+
+            result = default;
             return false;
         }
 
@@ -922,8 +1009,12 @@ namespace GenJson
         {
             if (json.Length - index >= 4 && json.Slice(index, 4).SequenceEqual("null".AsSpan()))
             {
-                index += 4;
-                return true;
+                var nextIndex = index + 4;
+                if (nextIndex >= json.Length || IsDelimiter(json[nextIndex]))
+                {
+                    index = nextIndex;
+                    return true;
+                }
             }
 
             return false;
@@ -931,70 +1022,115 @@ namespace GenJson
 
         public static bool TryParseGuid(ReadOnlySpan<char> json, ref int index, out Guid result)
         {
+            var originalIndex = index;
             result = default;
-            if (!TryParseStringSpan(json, ref index, out var span, out var escaped)) return false;
-            if (escaped)
+            if (TryParseStringSpan(json, ref index, out var span, out var escaped))
             {
-                var s = UnescapeString(span);
-                return Guid.TryParse(s, out result);
+                if (escaped)
+                {
+                    var s = UnescapeString(span);
+                    if (Guid.TryParse(s, out result)) return true;
+                }
+                else if (Guid.TryParse(span, out result))
+                {
+                    return true;
+                }
             }
-            return Guid.TryParse(span, out result);
+            index = originalIndex;
+            return false;
         }
 
         public static bool TryParseDateTime(ReadOnlySpan<char> json, ref int index, out DateTime result)
         {
+            var originalIndex = index;
             result = default;
-            if (!TryParseStringSpan(json, ref index, out var span, out var escaped)) return false;
-            if (escaped)
+            if (TryParseStringSpan(json, ref index, out var span, out var escaped))
             {
-                var s = UnescapeString(span);
-                return DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out result);
+                if (escaped)
+                {
+                    var s = UnescapeString(span);
+                    if (DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out result)) return true;
+                }
+                else if (DateTime.TryParse(span, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out result))
+                {
+                    return true;
+                }
             }
-            return DateTime.TryParse(span, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out result);
+            index = originalIndex;
+            return false;
         }
 
         public static bool TryParseDateTimeOffset(ReadOnlySpan<char> json, ref int index, out DateTimeOffset result)
         {
+            var originalIndex = index;
             result = default;
-            if (!TryParseStringSpan(json, ref index, out var span, out var escaped)) return false;
-            if (escaped)
+            if (TryParseStringSpan(json, ref index, out var span, out var escaped))
             {
-                var s = UnescapeString(span);
-                return DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.None, out result);
+                if (escaped)
+                {
+                    var s = UnescapeString(span);
+                    if (DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.None, out result)) return true;
+                }
+                else if (DateTimeOffset.TryParse(span, CultureInfo.InvariantCulture, DateTimeStyles.None, out result))
+                {
+                    return true;
+                }
             }
-            return DateTimeOffset.TryParse(span, CultureInfo.InvariantCulture, DateTimeStyles.None, out result);
+            index = originalIndex;
+            return false;
         }
 
         public static bool TryParseTimeSpan(ReadOnlySpan<char> json, ref int index, out TimeSpan result)
         {
+            var originalIndex = index;
             result = default;
-            if (!TryParseStringSpan(json, ref index, out var span, out var escaped)) return false;
-            if (escaped)
+            if (TryParseStringSpan(json, ref index, out var span, out var escaped))
             {
-                var s = UnescapeString(span);
-                return TimeSpan.TryParse(s, out result);
+                if (escaped)
+                {
+                    var s = UnescapeString(span);
+                    if (TimeSpan.TryParse(s, out result)) return true;
+                }
+                else if (TimeSpan.TryParse(span, out result))
+                {
+                    return true;
+                }
             }
-            return TimeSpan.TryParse(span, out result);
+            index = originalIndex;
+            return false;
         }
 
         public static bool TryParseVersion(ReadOnlySpan<char> json, ref int index, [NotNullWhen(true)] out Version? result)
         {
+            var originalIndex = index;
             result = default;
-            if (!TryParseStringSpan(json, ref index, out var span, out var escaped)) return false;
-            if (escaped)
+            if (TryParseStringSpan(json, ref index, out var span, out var escaped))
             {
-                var s = UnescapeString(span);
-                return Version.TryParse(s, out result);
+                if (escaped)
+                {
+                    var s = UnescapeString(span);
+                    if (Version.TryParse(s, out result)) return true;
+                }
+                else if (Version.TryParse(span, out result))
+                {
+                    return true;
+                }
             }
-            return Version.TryParse(span, out result);
+            index = originalIndex;
+            return false;
         }
 
         public static bool TryParseUri(ReadOnlySpan<char> json, ref int index, [NotNullWhen(true)] out Uri? result)
         {
+            var originalIndex = index;
             result = default;
-            if (!TryParseStringSpan(json, ref index, out var span, out var escaped)) return false;
-            string s = escaped ? UnescapeString(span) : new string(span);
-            return Uri.TryCreate(s, UriKind.RelativeOrAbsolute, out result);
+            if (TryParseStringSpan(json, ref index, out var span, out var escaped))
+            {
+                string s = escaped ? UnescapeString(span) : new string(span);
+                if (Uri.TryCreate(s, UriKind.RelativeOrAbsolute, out result)) return true;
+            }
+            index = originalIndex;
+            return false;
         }
 
         public static bool TryParseGuid(ReadOnlySpan<char> json, ref int index, [NotNullWhen(true)] out Guid? result)
@@ -1102,18 +1238,33 @@ namespace GenJson
             }
             else if (c == 't') //true
             {
-                index += 4;
-                return true;
+                if (json.Length - index >= 4 && json.Slice(index, 4).SequenceEqual("true".AsSpan()))
+                {
+                    var nextIndex = index + 4;
+                    if (nextIndex >= json.Length || IsDelimiter(json[nextIndex]))
+                    {
+                        index = nextIndex;
+                        return true;
+                    }
+                }
+                return false;
             }
             else if (c == 'f') //false
             {
-                index += 5;
-                return true;
+                if (json.Length - index >= 5 && json.Slice(index, 5).SequenceEqual("false".AsSpan()))
+                {
+                    var nextIndex = index + 5;
+                    if (nextIndex >= json.Length || IsDelimiter(json[nextIndex]))
+                    {
+                        index = nextIndex;
+                        return true;
+                    }
+                }
+                return false;
             }
             else if (c == 'n') //null
             {
-                index += 4;
-                return true;
+                return TryParseNull(json, ref index);
             }
             else
             {
@@ -1407,7 +1558,9 @@ namespace GenJson
                             index += 4;
                             unescaped = (char)val;
                             break;
-                        default: unescaped = (char)b; break;
+                        default:
+                            index = originalIndex;
+                            return false;
                     }
 
                     if (expectedIndex >= expected.Length || expected[expectedIndex++] != unescaped)
@@ -1620,13 +1773,11 @@ namespace GenJson
 
         public static bool TryParseInt(ReadOnlySpan<byte> json, ref int index, [NotNullWhen(true)] out int? result)
         {
-            if (Utf8Parser.TryParse(json.Slice(index), out int varRes, out var bytesConsumed))
+            if (TryParseInt(json, ref index, out int val))
             {
-                index += bytesConsumed;
-                result = varRes;
+                result = val;
                 return true;
             }
-
             result = null;
             return false;
         }
@@ -1638,18 +1789,36 @@ namespace GenJson
                 index += bytesConsumed;
                 return true;
             }
+
+            if (index < json.Length && json[index] == (byte)'"')
+            {
+                var valueStart = index + 1;
+                var curr = valueStart;
+                if (curr < json.Length && json[curr] == (byte)'-') curr++;
+                while (curr < json.Length && (json[curr] >= (byte)'0' && json[curr] <= (byte)'9')) curr++;
+
+                if (curr < json.Length && json[curr] == (byte)'"')
+                {
+                    var sliceFallback = json.Slice(valueStart, curr - valueStart);
+                    if (Utf8Parser.TryParse(sliceFallback, out result, out int consumed) && consumed == sliceFallback.Length)
+                    {
+                        index = curr + 1;
+                        return true;
+                    }
+                }
+            }
+
+            result = default;
             return false;
         }
 
         public static bool TryParseUInt(ReadOnlySpan<byte> json, ref int index, [NotNullWhen(true)] out uint? result)
         {
-            if (Utf8Parser.TryParse(json.Slice(index), out uint varRes, out var bytesConsumed))
+            if (TryParseUInt(json, ref index, out uint val))
             {
-                index += bytesConsumed;
-                result = varRes;
+                result = val;
                 return true;
             }
-
             result = null;
             return false;
         }
@@ -1661,18 +1830,35 @@ namespace GenJson
                 index += bytesConsumed;
                 return true;
             }
+
+            if (index < json.Length && json[index] == (byte)'"')
+            {
+                var valueStart = index + 1;
+                var curr = valueStart;
+                while (curr < json.Length && (json[curr] >= (byte)'0' && json[curr] <= (byte)'9')) curr++;
+
+                if (curr < json.Length && json[curr] == (byte)'"')
+                {
+                    var sliceFallback = json.Slice(valueStart, curr - valueStart);
+                    if (Utf8Parser.TryParse(sliceFallback, out result, out int consumed) && consumed == sliceFallback.Length)
+                    {
+                        index = curr + 1;
+                        return true;
+                    }
+                }
+            }
+
+            result = default;
             return false;
         }
 
         public static bool TryParseShort(ReadOnlySpan<byte> json, ref int index, [NotNullWhen(true)] out short? result)
         {
-            if (Utf8Parser.TryParse(json.Slice(index), out short varRes, out var bytesConsumed))
+            if (TryParseShort(json, ref index, out short val))
             {
-                index += bytesConsumed;
-                result = varRes;
+                result = val;
                 return true;
             }
-
             result = null;
             return false;
         }
@@ -1684,18 +1870,36 @@ namespace GenJson
                 index += bytesConsumed;
                 return true;
             }
+
+            if (index < json.Length && json[index] == (byte)'"')
+            {
+                var valueStart = index + 1;
+                var curr = valueStart;
+                if (curr < json.Length && json[curr] == (byte)'-') curr++;
+                while (curr < json.Length && (json[curr] >= (byte)'0' && json[curr] <= (byte)'9')) curr++;
+
+                if (curr < json.Length && json[curr] == (byte)'"')
+                {
+                    var sliceFallback = json.Slice(valueStart, curr - valueStart);
+                    if (Utf8Parser.TryParse(sliceFallback, out result, out int consumed) && consumed == sliceFallback.Length)
+                    {
+                        index = curr + 1;
+                        return true;
+                    }
+                }
+            }
+
+            result = default;
             return false;
         }
 
         public static bool TryParseUShort(ReadOnlySpan<byte> json, ref int index, [NotNullWhen(true)] out ushort? result)
         {
-            if (Utf8Parser.TryParse(json.Slice(index), out ushort varRes, out var bytesConsumed))
+            if (TryParseUShort(json, ref index, out ushort val))
             {
-                index += bytesConsumed;
-                result = varRes;
+                result = val;
                 return true;
             }
-
             result = null;
             return false;
         }
@@ -1707,18 +1911,35 @@ namespace GenJson
                 index += bytesConsumed;
                 return true;
             }
+
+            if (index < json.Length && json[index] == (byte)'"')
+            {
+                var valueStart = index + 1;
+                var curr = valueStart;
+                while (curr < json.Length && (json[curr] >= (byte)'0' && json[curr] <= (byte)'9')) curr++;
+
+                if (curr < json.Length && json[curr] == (byte)'"')
+                {
+                    var sliceFallback = json.Slice(valueStart, curr - valueStart);
+                    if (Utf8Parser.TryParse(sliceFallback, out result, out int consumed) && consumed == sliceFallback.Length)
+                    {
+                        index = curr + 1;
+                        return true;
+                    }
+                }
+            }
+
+            result = default;
             return false;
         }
 
         public static bool TryParseByte(ReadOnlySpan<byte> json, ref int index, [NotNullWhen(true)] out byte? result)
         {
-            if (Utf8Parser.TryParse(json.Slice(index), out byte varRes, out var bytesConsumed))
+            if (TryParseByte(json, ref index, out byte val))
             {
-                index += bytesConsumed;
-                result = varRes;
+                result = val;
                 return true;
             }
-
             result = null;
             return false;
         }
@@ -1730,6 +1951,25 @@ namespace GenJson
                 index += bytesConsumed;
                 return true;
             }
+
+            if (index < json.Length && json[index] == (byte)'"')
+            {
+                var valueStart = index + 1;
+                var curr = valueStart;
+                while (curr < json.Length && (json[curr] >= (byte)'0' && json[curr] <= (byte)'9')) curr++;
+
+                if (curr < json.Length && json[curr] == (byte)'"')
+                {
+                    var sliceFallback = json.Slice(valueStart, curr - valueStart);
+                    if (Utf8Parser.TryParse(sliceFallback, out result, out int consumed) && consumed == sliceFallback.Length)
+                    {
+                        index = curr + 1;
+                        return true;
+                    }
+                }
+            }
+
+            result = default;
             return false;
         }
 
@@ -2034,8 +2274,12 @@ namespace GenJson
         {
             if (json.Length - index >= 4 && json.Slice(index, 4).SequenceEqual(NullBytes))
             {
-                index += 4;
-                return true;
+                var nextIndex = index + 4;
+                if (nextIndex >= json.Length || IsDelimiter(json[nextIndex]))
+                {
+                    index = nextIndex;
+                    return true;
+                }
             }
 
             return false;
@@ -2043,100 +2287,142 @@ namespace GenJson
 
         public static bool TryParseGuid(ReadOnlySpan<byte> json, ref int index, out Guid result)
         {
+            var originalIndex = index;
             result = default;
-            if (!TryParseStringSpan(json, ref index, out var span, out var escaped)) return false;
-            if (escaped)
+            if (TryParseStringSpan(json, ref index, out var span, out var escaped))
             {
-                var s = UnescapeStringUtf8(span);
-                return Guid.TryParse(s, out result);
+                if (escaped)
+                {
+                    var s = UnescapeStringUtf8(span);
+                    if (Guid.TryParse(s, out result)) return true;
+                }
+                else if (Utf8Parser.TryParse(span, out result, out var bytesConsumed) && bytesConsumed == span.Length)
+                {
+                    return true;
+                }
+                else
+                {
+                    var str = Encoding.UTF8.GetString(span);
+                    if (Guid.TryParse(str, out result)) return true;
+                }
             }
-            if (Utf8Parser.TryParse(span, out result, out var bytesConsumed) && bytesConsumed == span.Length)
-            {
-                return true;
-            }
-            var str = Encoding.UTF8.GetString(span);
-            return Guid.TryParse(str, out result);
+            index = originalIndex;
+            return false;
         }
 
         public static bool TryParseDateTime(ReadOnlySpan<byte> json, ref int index, out DateTime result)
         {
+            var originalIndex = index;
             result = default;
-            if (!TryParseStringSpan(json, ref index, out var span, out var escaped)) return false;
-            if (escaped)
+            if (TryParseStringSpan(json, ref index, out var span, out var escaped))
             {
-                var s = UnescapeStringUtf8(span);
-                return DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out result);
+                if (escaped)
+                {
+                    var s = UnescapeStringUtf8(span);
+                    if (DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out result)) return true;
+                }
+                else if (Utf8Parser.TryParse(span, out result, out var bytesConsumed, 'O') && bytesConsumed == span.Length)
+                {
+                    return true;
+                }
+                else
+                {
+                    var str = Encoding.UTF8.GetString(span);
+                    if (DateTime.TryParse(str, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out result)) return true;
+                }
             }
-            if (Utf8Parser.TryParse(span, out result, out var bytesConsumed, 'O') && bytesConsumed == span.Length)
-            {
-                return true;
-            }
-            var str = Encoding.UTF8.GetString(span);
-            return DateTime.TryParse(str, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out result);
+            index = originalIndex;
+            return false;
         }
 
         public static bool TryParseDateTimeOffset(ReadOnlySpan<byte> json, ref int index, out DateTimeOffset result)
         {
+            var originalIndex = index;
             result = default;
-            if (!TryParseStringSpan(json, ref index, out var span, out var escaped)) return false;
-            if (escaped)
+            if (TryParseStringSpan(json, ref index, out var span, out var escaped))
             {
-                var s = UnescapeStringUtf8(span);
-                return DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.None, out result);
+                if (escaped)
+                {
+                    var s = UnescapeStringUtf8(span);
+                    if (DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.None, out result)) return true;
+                }
+                else if (Utf8Parser.TryParse(span, out result, out var bytesConsumed, 'O') && bytesConsumed == span.Length)
+                {
+                    return true;
+                }
+                else
+                {
+                    var str = Encoding.UTF8.GetString(span);
+                    if (DateTimeOffset.TryParse(str, CultureInfo.InvariantCulture, DateTimeStyles.None, out result)) return true;
+                }
             }
-            if (Utf8Parser.TryParse(span, out result, out var bytesConsumed, 'O') && bytesConsumed == span.Length)
-            {
-                return true;
-            }
-            var str = Encoding.UTF8.GetString(span);
-            return DateTimeOffset.TryParse(str, CultureInfo.InvariantCulture, DateTimeStyles.None, out result);
+            index = originalIndex;
+            return false;
         }
 
         public static bool TryParseTimeSpan(ReadOnlySpan<byte> json, ref int index, out TimeSpan result)
         {
+            var originalIndex = index;
             result = default;
-            if (!TryParseStringSpan(json, ref index, out var span, out var escaped)) return false;
-            if (escaped)
+            if (TryParseStringSpan(json, ref index, out var span, out var escaped))
             {
-                var s = UnescapeStringUtf8(span);
-                return TimeSpan.TryParse(s, out result);
+                if (escaped)
+                {
+                    var s = UnescapeStringUtf8(span);
+                    if (TimeSpan.TryParse(s, out result)) return true;
+                }
+                else if (Utf8Parser.TryParse(span, out result, out var bytesConsumed, 'c') && bytesConsumed == span.Length)
+                {
+                    return true;
+                }
+                else
+                {
+                    var str = Encoding.UTF8.GetString(span);
+                    if (TimeSpan.TryParse(str, out result)) return true;
+                }
             }
-            if (Utf8Parser.TryParse(span, out result, out var bytesConsumed, 'c') && bytesConsumed == span.Length)
-            {
-                return true;
-            }
-            var str = Encoding.UTF8.GetString(span);
-            return TimeSpan.TryParse(str, out result);
+            index = originalIndex;
+            return false;
         }
 
         public static bool TryParseVersion(ReadOnlySpan<byte> json, ref int index, [NotNullWhen(true)] out Version? result)
         {
+            var originalIndex = index;
             result = default;
-            if (!TryParseStringSpan(json, ref index, out var span, out var escaped)) return false;
-            if (escaped)
+            if (TryParseStringSpan(json, ref index, out var span, out var escaped))
             {
-                var s = UnescapeStringUtf8(span);
-                return Version.TryParse(s, out result);
+                if (escaped)
+                {
+                    var s = UnescapeStringUtf8(span);
+                    if (Version.TryParse(s, out result)) return true;
+                }
+                else if (span.Length <= 64)
+                {
+                    Span<char> chars = stackalloc char[span.Length];
+                    int written = Encoding.UTF8.GetChars(span, chars);
+                    if (Version.TryParse(chars.Slice(0, written), out result)) return true;
+                }
+                else
+                {
+                    var str = Encoding.UTF8.GetString(span);
+                    if (Version.TryParse(str, out result)) return true;
+                }
             }
-            if (span.Length <= 64)
-            {
-                Span<char> chars = stackalloc char[span.Length];
-                int written = Encoding.UTF8.GetChars(span, chars);
-                return Version.TryParse(chars.Slice(0, written), out result);
-            }
-            else
-            {
-                var str = Encoding.UTF8.GetString(span);
-                return Version.TryParse(str, out result);
-            }
+            index = originalIndex;
+            return false;
         }
 
         public static bool TryParseUri(ReadOnlySpan<byte> json, ref int index, [NotNullWhen(true)] out Uri? result)
         {
+            var originalIndex = index;
             result = default;
-            if (!TryParseStringSpan(json, ref index, out var span, out var escaped)) return false;
-            string s = escaped ? UnescapeStringUtf8(span) : Encoding.UTF8.GetString(span);
-            return Uri.TryCreate(s, UriKind.RelativeOrAbsolute, out result);
+            if (TryParseStringSpan(json, ref index, out var span, out var escaped))
+            {
+                string s = escaped ? UnescapeStringUtf8(span) : Encoding.UTF8.GetString(span);
+                if (Uri.TryCreate(s, UriKind.RelativeOrAbsolute, out result)) return true;
+            }
+            index = originalIndex;
+            return false;
         }
 
         public static bool TryParseGuid(ReadOnlySpan<byte> json, ref int index, [NotNullWhen(true)] out Guid? result)
@@ -2244,18 +2530,33 @@ namespace GenJson
             }
             else if (c == 't') //true
             {
-                index += 4;
-                return true;
+                if (json.Length - index >= 4 && json.Slice(index, 4).SequenceEqual(TrueBytes))
+                {
+                    var nextIndex = index + 4;
+                    if (nextIndex >= json.Length || IsDelimiter(json[nextIndex]))
+                    {
+                        index = nextIndex;
+                        return true;
+                    }
+                }
+                return false;
             }
             else if (c == 'f') //false
             {
-                index += 5;
-                return true;
+                if (json.Length - index >= 5 && json.Slice(index, 5).SequenceEqual(FalseBytes))
+                {
+                    var nextIndex = index + 5;
+                    if (nextIndex >= json.Length || IsDelimiter(json[nextIndex]))
+                    {
+                        index = nextIndex;
+                        return true;
+                    }
+                }
+                return false;
             }
             else if (c == 'n') //null
             {
-                index += 4;
-                return true;
+                return TryParseNull(json, ref index);
             }
             else
             {
