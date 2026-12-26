@@ -841,3 +841,26 @@ public partial class NullCollectionElementsModel
     public Dictionary<string, NullCollectionChild?>? ChildDict { get; set; }
     public List<int?>? NullableInts { get; set; }
 }
+
+[GenJson]
+public partial class NestedChildModel
+{
+    public string Name { get; set; }
+    public int Value { get; set; }
+}
+
+[GenJson]
+public partial class NestedRequiredChildModel
+{
+    public NestedChildModel Child { get; set; }
+}
+
+[GenJson]
+public partial class NestedOptionalMembersModel
+{
+    public NestedChildModel? NullableChild { get; set; }
+    public List<NestedChildModel>? Children { get; set; }
+    public List<NestedChildModel?>? NullableChildren { get; set; }
+    public Dictionary<string, NestedChildModel>? ChildDict { get; set; }
+    public Dictionary<string, NestedChildModel?>? NullableChildDict { get; set; }
+}
