@@ -1437,5 +1437,170 @@ public class TestRuntime
         var utf8Json2 = utf8Obj.ToJsonUtf8();
         Assert.That(utf8Json, Is.EqualTo(utf8Json2));
     }
+
+    [Test]
+    public void TestBoolAndCharDictionaryRoundTrip()
+    {
+        var model = new BoolCharDictModel
+        {
+            BoolDict = new Dictionary<bool, string>
+            {
+                { true, "yes" },
+                { false, "no" }
+            },
+            CharDict = new Dictionary<char, int>
+            {
+                { 'a', 1 },
+                { '"', 2 },
+                { '\\', 3 },
+                { '\n', 4 },
+                { 'é', 5 }
+            }
+        };
+
+        // UTF-16
+        var json = model.ToJson();
+        Assert.That(model.CalculateJsonSize(), Is.EqualTo(json.Length));
+        Assert.That(json, Does.Contain("""{"true":"yes","false":"no"}"""));
+        var rt = BoolCharDictModel.FromJson(json)!;
+        Assert.That(rt.BoolDict, Is.EqualTo(model.BoolDict));
+        Assert.That(rt.CharDict, Is.EqualTo(model.CharDict));
+
+        // UTF-8
+        var utf8 = model.ToJsonUtf8();
+        Assert.That(model.CalculateJsonSizeUtf8(), Is.EqualTo(utf8.Length));
+        var rtUtf8 = BoolCharDictModel.FromJsonUtf8(utf8)!;
+        Assert.That(rtUtf8.BoolDict, Is.EqualTo(model.BoolDict));
+        Assert.That(rtUtf8.CharDict, Is.EqualTo(model.CharDict));
+    }
+
+    [Test]
+    public void TestMultiByteLengthSwitchedEnumRoundTrip()
+    {
+        var model = new MultiByteEnumModel
+        {
+            Value = MultiByteTextEnum.Café,
+            Counts = new Dictionary<MultiByteTextEnum, int>
+            {
+                { MultiByteTextEnum.Red, 1 },
+                { MultiByteTextEnum.Blue, 2 },
+                { MultiByteTextEnum.Gray, 3 },
+                { MultiByteTextEnum.Green, 4 },
+                { MultiByteTextEnum.Café, 5 }
+            }
+        };
+
+        // UTF-16
+        var json = model.ToJson();
+        Assert.That(model.CalculateJsonSize(), Is.EqualTo(json.Length));
+        var rt = MultiByteEnumModel.FromJson(json)!;
+        Assert.That(rt.Value, Is.EqualTo(MultiByteTextEnum.Café));
+        Assert.That(rt.Counts, Is.EqualTo(model.Counts));
+
+        // Escaped string enum fallback (UTF-16 & UTF-8)
+        var escapedJson = """{"Value":"Caf\u00e9"}""";
+        Assert.That(MultiByteEnumModel.FromJson(escapedJson)!.Value, Is.EqualTo(MultiByteTextEnum.Café));
+        Assert.That(MultiByteEnumModel.FromJsonUtf8(System.Text.Encoding.UTF8.GetBytes(escapedJson))!.Value, Is.EqualTo(MultiByteTextEnum.Café));
+
+        // UTF-8
+        var utf8 = model.ToJsonUtf8();
+        Assert.That(model.CalculateJsonSizeUtf8(), Is.EqualTo(utf8.Length));
+        var rtUtf8 = MultiByteEnumModel.FromJsonUtf8(utf8)!;
+        Assert.That(rtUtf8.Value, Is.EqualTo(MultiByteTextEnum.Café));
+        Assert.That(rtUtf8.Counts, Is.EqualTo(model.Counts));
+    }
+
+    [Test]
+    public void TestNullablePropertyGettersCalledOncePerPass()
+    {
+        var model = new GetterCountingModel
+        {
+            Text = "hello",
+            Number = 42,
+            Items = new List<int> { 1, 2, 3 },
+            Array = new[] { 4, 5 },
+            Map = new Dictionary<string, int> { { "k", 9 } }
+        };
+
+        model.ResetCounts();
+        _ = model.CalculateJsonSize(useCountOptimization: true);
+        Assert.That(model.TextGets, Is.EqualTo(1));
+        Assert.That(model.NumberGets, Is.EqualTo(1));
+        Assert.That(model.ItemsGets, Is.EqualTo(1));
+        Assert.That(model.ArrayGets, Is.EqualTo(1));
+        Assert.That(model.MapGets, Is.EqualTo(1));
+
+        model.ResetCounts();
+        _ = model.ToJson(useCountOptimization: true);
+        // 1 call in CalculateJsonSize + 1 call in WriteJsonContent = 2 total
+        Assert.That(model.TextGets, Is.EqualTo(2));
+        Assert.That(model.NumberGets, Is.EqualTo(2));
+        Assert.That(model.ItemsGets, Is.EqualTo(2));
+        Assert.That(model.ArrayGets, Is.EqualTo(2));
+        Assert.That(model.MapGets, Is.EqualTo(2));
+
+        model.ResetCounts();
+        _ = model.ToJsonUtf8(useCountOptimization: true);
+        Assert.That(model.TextGets, Is.EqualTo(2));
+        Assert.That(model.NumberGets, Is.EqualTo(2));
+        Assert.That(model.ItemsGets, Is.EqualTo(2));
+        Assert.That(model.ArrayGets, Is.EqualTo(2));
+        Assert.That(model.MapGets, Is.EqualTo(2));
+    }
+}
+
+[GenJson]
+public partial class BoolCharDictModel
+{
+    public Dictionary<bool, string>? BoolDict { get; set; }
+    public Dictionary<char, int>? CharDict { get; set; }
+}
+
+[GenJsonEnumAsText]
+public enum MultiByteTextEnum
+{
+    Red,
+    Blue,
+    Gray,
+    Green,
+    Café
+}
+
+[GenJson]
+public partial class MultiByteEnumModel
+{
+    public MultiByteTextEnum Value { get; set; }
+    public Dictionary<MultiByteTextEnum, int>? Counts { get; set; }
+}
+
+[GenJson]
+public partial class GetterCountingModel
+{
+    private string? _text;
+    private int? _number;
+    private List<int>? _items;
+    private int[]? _array;
+    private Dictionary<string, int>? _map;
+
+    [GenJsonIgnore] public int TextGets { get; set; }
+    [GenJsonIgnore] public int NumberGets { get; set; }
+    [GenJsonIgnore] public int ItemsGets { get; set; }
+    [GenJsonIgnore] public int ArrayGets { get; set; }
+    [GenJsonIgnore] public int MapGets { get; set; }
+
+    public string? Text { get { TextGets++; return _text; } set { _text = value; } }
+    public int? Number { get { NumberGets++; return _number; } set { _number = value; } }
+    public List<int>? Items { get { ItemsGets++; return _items; } set { _items = value; } }
+    public int[]? Array { get { ArrayGets++; return _array; } set { _array = value; } }
+    public Dictionary<string, int>? Map { get { MapGets++; return _map; } set { _map = value; } }
+
+    public void ResetCounts()
+    {
+        TextGets = 0;
+        NumberGets = 0;
+        ItemsGets = 0;
+        ArrayGets = 0;
+        MapGets = 0;
+    }
 }
 

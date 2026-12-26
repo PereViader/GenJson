@@ -407,6 +407,107 @@ namespace MyTest
         return count;
     }
 
+    [Test]
+    public void StringEnumLengthSwitchTest()
+    {
+        var code = """
+using System.Collections.Generic;
+using GenJson;
+
+namespace MyTest
+{
+    [GenJsonEnumAsText]
+    public enum Color
+    {
+        Red,
+        Blue,
+        Gray,
+        Green,
+        Café
+    }
+
+    [GenJson]
+    public partial class EnumLengthHolder
+    {
+        public Color Primary { get; set; }
+        public Dictionary<Color, int>? Map { get; set; }
+    }
+}
+""";
+
+        var generated = Generate(code);
+        Assert.That(generated.diagnostics, Is.Empty);
+
+        var combinedCode = string.Join("\n", generated.code);
+        Assert.That(combinedCode, Does.Contain("switch (enumSpan_"));
+        Assert.That(combinedCode, Does.Contain("switch (enumStr_"));
+        Assert.That(combinedCode, Does.Contain("switch (keyStr0.Length)"));
+        // "Café" is 4 UTF-16 chars and 5 UTF-8 bytes
+        Assert.That(combinedCode, Does.Contain("case 3:"));
+        Assert.That(combinedCode, Does.Contain("case 4:"));
+        Assert.That(combinedCode, Does.Contain("case 5:"));
+    }
+
+    [Test]
+    public void NullablePropertyCachingTest()
+    {
+        var code = """
+using System.Collections.Generic;
+using GenJson;
+
+namespace MyTest
+{
+    [GenJson]
+    public partial class NullableHolder
+    {
+        public string? Name { get; set; }
+        public int? Count { get; set; }
+        public int[]? Numbers { get; set; }
+        public List<int>? Items { get; set; }
+        public Dictionary<string, int>? Map { get; set; }
+    }
+}
+""";
+
+        var generated = Generate(code);
+        Assert.That(generated.diagnostics, Is.Empty);
+
+        var combinedCode = string.Join("\n", generated.code);
+        Assert.That(combinedCode, Does.Contain("var _prop = this.Name;"));
+        Assert.That(combinedCode, Does.Contain("var _prop = this.Count;"));
+        Assert.That(combinedCode, Does.Contain("var _prop = this.Numbers;"));
+        Assert.That(combinedCode, Does.Contain("var _prop = this.Items;"));
+        Assert.That(combinedCode, Does.Contain("var _prop = this.Map;"));
+        Assert.That(combinedCode, Does.Contain("if (_prop is not null)"));
+        Assert.That(combinedCode, Does.Contain("if (_prop != null) _count = _prop.Count;"));
+    }
+
+    [Test]
+    public void BoolAndCharDictionaryKeysAvoidToStringTest()
+    {
+        var code = """
+using System.Collections.Generic;
+using GenJson;
+
+namespace MyTest
+{
+    [GenJson]
+    public partial class BoolCharDictHolder
+    {
+        public Dictionary<bool, string>? BoolMap { get; set; }
+        public Dictionary<char, int>? CharMap { get; set; }
+    }
+}
+""";
+
+        var generated = Generate(code);
+        Assert.That(generated.diagnostics, Is.Empty);
+
+        var combinedCode = string.Join("\n", generated.code);
+        Assert.That(combinedCode, Does.Not.Contain(".Key.ToString()"));
+        Assert.That(combinedCode, Does.Contain("global::GenJson.GenJsonWriter.WriteChar(span, ref index, kvp0.Key);"));
+    }
+
     private static (IEnumerable<string> code, ImmutableArray<Diagnostic> diagnostics) Generate(string code, params MetadataReference[] extraReferences)
     {
         List<MetadataReference> references = AppDomain.CurrentDomain

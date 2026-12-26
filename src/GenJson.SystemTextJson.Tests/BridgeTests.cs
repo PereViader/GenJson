@@ -493,5 +493,179 @@ namespace GenJson.SystemTextJson.Tests
             Assert.That(deserialized.FirstName, Is.EqualTo("Bob"));
             Assert.That(deserialized.LastName, Is.EqualTo("Smith"));
         }
+
+        [Test]
+        public void TestSharedEnumConverterInstanceReused()
+        {
+            var typeInfo = _options.GetTypeInfo(typeof(EnumTestModel));
+            var textValProp = typeInfo.Properties[0];
+            var numberAsTextProp = typeInfo.Properties[2];
+
+            Assert.That(textValProp.CustomConverter, Is.Not.Null);
+            Assert.That(numberAsTextProp.CustomConverter, Is.Not.Null);
+            Assert.That(ReferenceEquals(textValProp.CustomConverter, numberAsTextProp.CustomConverter), Is.True);
+        }
+
+        [Test]
+        public void TestValueTypeBridgeTokenKinds()
+        {
+            // Number token (zero-alloc ValueSpan fast path)
+            var numJson = """{"Num":42}""";
+            var numModel = JsonSerializer.Deserialize<StjTokenKindModel>(numJson, _options)!;
+            Assert.That(numModel.Num.Value, Is.EqualTo(42));
+            Assert.That(JsonSerializer.Serialize(numModel, _options), Does.Contain("\"Num\":42"));
+
+            // String token with escapes & large (>256 byte) pooled path
+            var longText = new string('a', 300);
+            var strJson = $$$"""{"Str":"{{{longText}}}"}""";
+            var strModel = JsonSerializer.Deserialize<StjTokenKindModel>(strJson, _options)!;
+            Assert.That(strModel.Str.Text, Is.EqualTo(longText));
+            Assert.That(JsonSerializer.Serialize(strModel, _options), Does.Contain($$$""" "Str":"{{{longText}}}" """.Trim()));
+
+            // Escaped string token
+            var escapedJson = """{"Str":"hi\"there"}""";
+            var escapedModel = JsonSerializer.Deserialize<StjTokenKindModel>(escapedJson, _options)!;
+            Assert.That(escapedModel.Str.Text, Is.EqualTo("hi\\\"there"));
+
+            // Object token (JsonDocument + pooled Utf8JsonWriter path)
+            var objJson = """{"Obj":{"x":7,"y":9}}""";
+            var objModel = JsonSerializer.Deserialize<StjTokenKindModel>(objJson, _options)!;
+            Assert.That(objModel.Obj.X, Is.EqualTo(7));
+            Assert.That(objModel.Obj.Y, Is.EqualTo(9));
+            Assert.That(JsonSerializer.Serialize(objModel, _options), Does.Contain(""" "Obj":{"x":7,"y":9} """.Trim()));
+
+            // Char-only converter fallback (short + large >256 chars)
+            var charShortJson = """{"CharOnly":"hello"}""";
+            var charShort = JsonSerializer.Deserialize<StjTokenKindModel>(charShortJson, _options)!;
+            Assert.That(charShort.CharOnly.Text, Is.EqualTo("hello"));
+            Assert.That(JsonSerializer.Serialize(charShort, _options), Does.Contain(""" "CharOnly":"hello" """.Trim()));
+
+            var charLong = new string('z', 300);
+            var charLongJson = $$$"""{"CharOnly":"{{{charLong}}}"}""";
+            var charLongModel = JsonSerializer.Deserialize<StjTokenKindModel>(charLongJson, _options)!;
+            Assert.That(charLongModel.CharOnly.Text, Is.EqualTo(charLong));
+
+            // Null token maps to default
+            var nullJson = """{"Num":null,"Str":null,"Obj":null,"CharOnly":null}""";
+            var nullModel = JsonSerializer.Deserialize<StjTokenKindModel>(nullJson, _options)!;
+            Assert.That(nullModel.Num.Value, Is.EqualTo(0));
+            Assert.That(nullModel.Str.Text, Is.Null);
+            Assert.That(nullModel.Obj.X, Is.EqualTo(0));
+            Assert.That(nullModel.CharOnly.Text, Is.Null);
+        }
+    }
+
+    public struct RawNumberStruct
+    {
+        public int Value { get; set; }
+    }
+
+    public static class RawNumberStructConverter
+    {
+        public static int GetSizeUtf8(RawNumberStruct v) => v.Value.ToString().Length;
+        public static void WriteJsonUtf8(Span<byte> span, ref int index, RawNumberStruct v)
+        {
+            System.Buffers.Text.Utf8Formatter.TryFormat(v.Value, span.Slice(index), out int written);
+            index += written;
+        }
+        public static RawNumberStruct? FromJsonUtf8(ReadOnlySpan<byte> span, ref int index)
+        {
+            if (!System.Buffers.Text.Utf8Parser.TryParse(span.Slice(index), out int val, out int consumed)) return null;
+            index += consumed;
+            return new RawNumberStruct { Value = val };
+        }
+    }
+
+    public struct RawStringStruct
+    {
+        public string? Text { get; set; }
+    }
+
+    public static class RawStringStructConverter
+    {
+        public static int GetSizeUtf8(RawStringStruct v) => (v.Text?.Length ?? 0) + 2;
+        public static void WriteJsonUtf8(Span<byte> span, ref int index, RawStringStruct v)
+        {
+            span[index++] = (byte)'"';
+            if (v.Text != null)
+            {
+                index += System.Text.Encoding.UTF8.GetBytes(v.Text.AsSpan(), span.Slice(index));
+            }
+            span[index++] = (byte)'"';
+        }
+        public static RawStringStruct? FromJsonUtf8(ReadOnlySpan<byte> span, ref int index)
+        {
+            if (span.Length < 2 || span[0] != (byte)'"' || span[span.Length - 1] != (byte)'"') return null;
+            index = span.Length;
+            return new RawStringStruct { Text = System.Text.Encoding.UTF8.GetString(span.Slice(1, span.Length - 2)) };
+        }
+    }
+
+    public struct RawObjectStruct
+    {
+        public int X { get; set; }
+        public int Y { get; set; }
+    }
+
+    public static class RawObjectStructConverter
+    {
+        public static int GetSizeUtf8(RawObjectStruct v) => 11 + v.X.ToString().Length + v.Y.ToString().Length;
+        public static void WriteJsonUtf8(Span<byte> span, ref int index, RawObjectStruct v)
+        {
+            var s = System.Text.Encoding.UTF8.GetBytes($$$"""{"x":{{{v.X}}},"y":{{{v.Y}}}}""");
+            s.CopyTo(span.Slice(index));
+            index += s.Length;
+        }
+        public static RawObjectStruct? FromJsonUtf8(ReadOnlySpan<byte> span, ref int index)
+        {
+            using var doc = JsonDocument.Parse(span.ToArray());
+            index = span.Length;
+            return new RawObjectStruct
+            {
+                X = doc.RootElement.GetProperty("x").GetInt32(),
+                Y = doc.RootElement.GetProperty("y").GetInt32()
+            };
+        }
+    }
+
+    public struct CharOnlyStruct
+    {
+        public string? Text { get; set; }
+    }
+
+    public static class CharOnlyStructConverter
+    {
+        public static int GetSize(CharOnlyStruct v) => (v.Text?.Length ?? 0) + 2;
+        public static void WriteJson(Span<char> span, ref int index, CharOnlyStruct v)
+        {
+            span[index++] = '"';
+            if (v.Text != null)
+            {
+                v.Text.AsSpan().CopyTo(span.Slice(index));
+                index += v.Text.Length;
+            }
+            span[index++] = '"';
+        }
+        public static CharOnlyStruct? FromJson(ReadOnlySpan<char> span, ref int index)
+        {
+            if (span.Length < 2 || span[0] != '"' || span[span.Length - 1] != '"') return null;
+            index = span.Length;
+            return new CharOnlyStruct { Text = new string(span.Slice(1, span.Length - 2)) };
+        }
+    }
+
+    public class StjTokenKindModel
+    {
+        [GenJsonConverter(typeof(RawNumberStructConverter))]
+        public RawNumberStruct Num { get; set; }
+
+        [GenJsonConverter(typeof(RawStringStructConverter))]
+        public RawStringStruct Str { get; set; }
+
+        [GenJsonConverter(typeof(RawObjectStructConverter))]
+        public RawObjectStruct Obj { get; set; }
+
+        [GenJsonConverter(typeof(CharOnlyStructConverter))]
+        public CharOnlyStruct CharOnly { get; set; }
     }
 }
