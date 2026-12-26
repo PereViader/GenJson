@@ -6,41 +6,40 @@ namespace GenJson.Generator;
 
 internal static class TypeClassifier
 {
-    internal static GenJsonDataType GetGenJsonDataType(
-        ISymbol propertySymbol,
+    internal static GenJsonDataType? GetGenJsonDataType(
+        ISymbol? propertySymbol,
         IParameterSymbol? parameterSymbol,
         ITypeSymbol type,
-        Compilation compilation,
         ConverterRegistry registry,
         ITypeSymbol? customConverterOverride = null)
     {
-        ITypeSymbol? converterType = customConverterOverride;
+        var typeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        string? converterTypeName = customConverterOverride?.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 
-        if (converterType == null)
+        if (converterTypeName == null)
         {
-            var converterAttr = propertySymbol.GetAttributes().FirstOrDefault(a =>
-                a.AttributeClass?.ToDisplayString() == "GenJson.GenJsonConverterAttribute" &&
-                !GetBoolNamedArgument(a, "Key") && !GetBoolNamedArgument(a, "Value")) ??
-                                parameterSymbol?.GetAttributes().FirstOrDefault(a =>
-                a.AttributeClass?.ToDisplayString() == "GenJson.GenJsonConverterAttribute" &&
-                !GetBoolNamedArgument(a, "Key") && !GetBoolNamedArgument(a, "Value"));
+            AttributeData? converterAttr = null;
+            if (propertySymbol != null || parameterSymbol != null)
+            {
+                converterAttr = propertySymbol?.GetAttributes().FirstOrDefault(a =>
+                        a.AttributeClass?.ToDisplayString() == "GenJson.GenJsonConverterAttribute" &&
+                        !GetBoolNamedArgument(a, "Key") && !GetBoolNamedArgument(a, "Value")) ??
+                    parameterSymbol?.GetAttributes().FirstOrDefault(a =>
+                        a.AttributeClass?.ToDisplayString() == "GenJson.GenJsonConverterAttribute" &&
+                        !GetBoolNamedArgument(a, "Key") && !GetBoolNamedArgument(a, "Value"));
+            }
 
             if (converterAttr != null && converterAttr.ConstructorArguments.Length > 0 && converterAttr.ConstructorArguments[0].Value is ITypeSymbol attrConvType)
             {
-                converterType = attrConvType;
+                converterTypeName = attrConvType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             }
             else
             {
-                var targetTypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                var converterTypeName = registry.GetConverterForType(targetTypeName);
-                if (converterTypeName != null)
-                {
-                    converterType = GetTypeByFullyQualifiedName(compilation, converterTypeName);
-                }
+                converterTypeName = registry.GetConverterForType(typeName);
             }
         }
 
-        if (converterType != null)
+        if (converterTypeName != null)
         {
             bool isNullableTarget = type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T ||
                                     type.NullableAnnotation == NullableAnnotation.Annotated ||
@@ -48,17 +47,17 @@ internal static class TypeClassifier
             bool isValueTypeTarget = type.IsValueType;
 
             return new GenJsonDataType.CustomConverter(
-                converterType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                converterTypeName,
+                typeName,
                 isNullableTarget,
                 isValueTypeTarget);
         }
 
         if (type.TypeKind == TypeKind.Enum && type is INamedTypeSymbol enumType)
         {
-            var propertyHasAsText = propertySymbol.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "GenJson.GenJsonEnumAsTextAttribute") ||
+            var propertyHasAsText = (propertySymbol?.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "GenJson.GenJsonEnumAsTextAttribute") ?? false) ||
                                     (parameterSymbol?.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "GenJson.GenJsonEnumAsTextAttribute") ?? false);
-            var propertyHasAsNumber = propertySymbol.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "GenJson.GenJsonEnumAsNumberAttribute") ||
+            var propertyHasAsNumber = (propertySymbol?.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "GenJson.GenJsonEnumAsNumberAttribute") ?? false) ||
                                       (parameterSymbol?.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "GenJson.GenJsonEnumAsNumberAttribute") ?? false);
             var typeHasAsText = type.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "GenJson.GenJsonEnumAsTextAttribute");
 
@@ -77,13 +76,14 @@ internal static class TypeClassifier
             var underlyingType = enumType.EnumUnderlyingType?.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) ?? "int";
             var (members, distinctMembers) = GetEnumMembers(enumType);
             var isFlags = enumType.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "System.FlagsAttribute");
-            return new GenJsonDataType.Enum(type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), asString, underlyingType, fallbackValue, members, distinctMembers, isFlags);
+            return new GenJsonDataType.Enum(typeName, asString, underlyingType, fallbackValue, members, distinctMembers, isFlags);
         }
 
         if (type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T &&
             type is INamedTypeSymbol { TypeArguments.Length: > 0 } namedRaw)
         {
-            return new GenJsonDataType.Nullable(GetGenJsonDataType(propertySymbol, parameterSymbol, namedRaw.TypeArguments[0], compilation, registry));
+            var underlyingType = GetGenJsonDataType(propertySymbol, parameterSymbol, namedRaw.TypeArguments[0], registry);
+            return underlyingType != null ? new GenJsonDataType.Nullable(underlyingType) : null;
         }
 
         switch (type.SpecialType)
@@ -95,10 +95,18 @@ internal static class TypeClassifier
             case SpecialType.System_Char:
                 return GenJsonDataType.Char.Instance;
             case SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Decimal:
-                return new GenJsonDataType.FloatingPoint(type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
+                return new GenJsonDataType.FloatingPoint(typeName);
+            case SpecialType.System_Int32:
+            case SpecialType.System_UInt32:
+            case SpecialType.System_Int64:
+            case SpecialType.System_UInt64:
+            case SpecialType.System_Int16:
+            case SpecialType.System_UInt16:
+            case SpecialType.System_Byte:
+            case SpecialType.System_SByte:
+                return new GenJsonDataType.Primitive(typeName);
         }
 
-        var typeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         switch (typeName)
         {
             case "global::System.Guid" or "System.Guid":
@@ -122,49 +130,64 @@ internal static class TypeClassifier
 
         if (ModelExtractor.HasGenJsonAttribute(type))
         {
-            return new GenJsonDataType.Object(type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
+            return new GenJsonDataType.Object(typeName);
         }
 
         if (TryGetDictionaryTypes(type, out var keyType, out var valueType))
         {
             ITypeSymbol? keyConverterOverride = null;
-            var keyConverterAttr = propertySymbol.GetAttributes().FirstOrDefault(a =>
-                a.AttributeClass?.ToDisplayString() == "GenJson.GenJsonConverterAttribute" &&
-                GetBoolNamedArgument(a, "Key")) ??
-                                   parameterSymbol?.GetAttributes().FirstOrDefault(a =>
-                a.AttributeClass?.ToDisplayString() == "GenJson.GenJsonConverterAttribute" &&
-                GetBoolNamedArgument(a, "Key"));
-            if (keyConverterAttr != null && keyConverterAttr.ConstructorArguments.Length > 0 && keyConverterAttr.ConstructorArguments[0].Value is ITypeSymbol keyConvType)
-            {
-                keyConverterOverride = keyConvType;
-            }
-
             ITypeSymbol? valueConverterOverride = null;
-            var valueConverterAttr = propertySymbol.GetAttributes().FirstOrDefault(a =>
-                a.AttributeClass?.ToDisplayString() == "GenJson.GenJsonConverterAttribute" &&
-                GetBoolNamedArgument(a, "Value")) ??
-                                     parameterSymbol?.GetAttributes().FirstOrDefault(a =>
-                a.AttributeClass?.ToDisplayString() == "GenJson.GenJsonConverterAttribute" &&
-                GetBoolNamedArgument(a, "Value"));
-            if (valueConverterAttr != null && valueConverterAttr.ConstructorArguments.Length > 0 && valueConverterAttr.ConstructorArguments[0].Value is ITypeSymbol valueConvType)
+
+            if (propertySymbol != null || parameterSymbol != null)
             {
-                valueConverterOverride = valueConvType;
+                var keyConverterAttr = propertySymbol?.GetAttributes().FirstOrDefault(a =>
+                        a.AttributeClass?.ToDisplayString() == "GenJson.GenJsonConverterAttribute" &&
+                        GetBoolNamedArgument(a, "Key")) ??
+                    parameterSymbol?.GetAttributes().FirstOrDefault(a =>
+                        a.AttributeClass?.ToDisplayString() == "GenJson.GenJsonConverterAttribute" &&
+                        GetBoolNamedArgument(a, "Key"));
+                if (keyConverterAttr != null && keyConverterAttr.ConstructorArguments.Length > 0 && keyConverterAttr.ConstructorArguments[0].Value is ITypeSymbol keyConvType)
+                {
+                    keyConverterOverride = keyConvType;
+                }
+
+                var valueConverterAttr = propertySymbol?.GetAttributes().FirstOrDefault(a =>
+                        a.AttributeClass?.ToDisplayString() == "GenJson.GenJsonConverterAttribute" &&
+                        GetBoolNamedArgument(a, "Value")) ??
+                    parameterSymbol?.GetAttributes().FirstOrDefault(a =>
+                        a.AttributeClass?.ToDisplayString() == "GenJson.GenJsonConverterAttribute" &&
+                        GetBoolNamedArgument(a, "Value"));
+                if (valueConverterAttr != null && valueConverterAttr.ConstructorArguments.Length > 0 && valueConverterAttr.ConstructorArguments[0].Value is ITypeSymbol valueConvType)
+                {
+                    valueConverterOverride = valueConvType;
+                }
             }
 
-            var keyGenType = GetGenJsonDataType(propertySymbol, parameterSymbol, keyType!, compilation, registry, keyConverterOverride);
-            var valueGenType = GetGenJsonDataType(propertySymbol, parameterSymbol, valueType!, compilation, registry, valueConverterOverride);
+            var keyGenType = GetGenJsonDataType(propertySymbol, parameterSymbol, keyType!, registry, keyConverterOverride);
+            if (keyGenType == null)
+            {
+                return null;
+            }
 
+            var valueGenType = GetGenJsonDataType(propertySymbol, parameterSymbol, valueType!, registry, valueConverterOverride);
+            if (valueGenType == null)
+            {
+                return null;
+            }
+
+            var keyTypeName = keyType!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            var valueTypeName = valueType!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             string constructionTypeName;
             bool hasCapacityConstructor = false;
 
             if (type.IsAbstract || type.TypeKind == TypeKind.Interface)
             {
-                constructionTypeName = $"global::System.Collections.Generic.Dictionary<{keyType!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}, {valueType!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}>";
+                constructionTypeName = $"global::System.Collections.Generic.Dictionary<{keyTypeName}, {valueTypeName}>";
                 hasCapacityConstructor = true;
             }
             else
             {
-                constructionTypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                constructionTypeName = typeName;
                 if (type is INamedTypeSymbol namedType)
                 {
                     hasCapacityConstructor = namedType.Constructors.Any(c =>
@@ -177,8 +200,8 @@ internal static class TypeClassifier
                 keyGenType,
                 valueGenType,
                 constructionTypeName,
-                keyType!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                valueType!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                keyTypeName,
+                valueTypeName,
                 valueType!.IsValueType,
                 hasCapacityConstructor);
         }
@@ -187,17 +210,27 @@ internal static class TypeClassifier
         if (resolvedElementType != null)
         {
             ITypeSymbol? elementConverterOverride = null;
-            var elementConverterAttr = propertySymbol.GetAttributes().FirstOrDefault(a =>
-                a.AttributeClass?.ToDisplayString() == "GenJson.GenJsonConverterAttribute" &&
-                GetBoolNamedArgument(a, "Value")) ??
-                                       parameterSymbol?.GetAttributes().FirstOrDefault(a =>
-                a.AttributeClass?.ToDisplayString() == "GenJson.GenJsonConverterAttribute" &&
-                GetBoolNamedArgument(a, "Value"));
-            if (elementConverterAttr != null && elementConverterAttr.ConstructorArguments.Length > 0 && elementConverterAttr.ConstructorArguments[0].Value is ITypeSymbol elementConvType)
+            if (propertySymbol != null || parameterSymbol != null)
             {
-                elementConverterOverride = elementConvType;
+                var elementConverterAttr = propertySymbol?.GetAttributes().FirstOrDefault(a =>
+                        a.AttributeClass?.ToDisplayString() == "GenJson.GenJsonConverterAttribute" &&
+                        GetBoolNamedArgument(a, "Value")) ??
+                    parameterSymbol?.GetAttributes().FirstOrDefault(a =>
+                        a.AttributeClass?.ToDisplayString() == "GenJson.GenJsonConverterAttribute" &&
+                        GetBoolNamedArgument(a, "Value"));
+                if (elementConverterAttr != null && elementConverterAttr.ConstructorArguments.Length > 0 && elementConverterAttr.ConstructorArguments[0].Value is ITypeSymbol elementConvType)
+                {
+                    elementConverterOverride = elementConvType;
+                }
             }
 
+            var elementGenType = GetGenJsonDataType(propertySymbol, parameterSymbol, resolvedElementType, registry, elementConverterOverride);
+            if (elementGenType == null)
+            {
+                return null;
+            }
+
+            var elementTypeName = resolvedElementType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             var isArray = type is IArrayTypeSymbol;
             string constructionTypeName;
             bool hasCapacityConstructor = false;
@@ -208,12 +241,12 @@ internal static class TypeClassifier
             }
             else if (type.IsAbstract || type.TypeKind == TypeKind.Interface)
             {
-                constructionTypeName = $"global::System.Collections.Generic.List<{resolvedElementType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}>";
+                constructionTypeName = $"global::System.Collections.Generic.List<{elementTypeName}>";
                 hasCapacityConstructor = true;
             }
             else
             {
-                constructionTypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                constructionTypeName = typeName;
                 if (type is INamedTypeSymbol namedType)
                 {
                     hasCapacityConstructor = namedType.Constructors.Any(c =>
@@ -223,15 +256,15 @@ internal static class TypeClassifier
             }
 
             return new GenJsonDataType.Enumerable(
-                GetGenJsonDataType(propertySymbol, parameterSymbol, resolvedElementType, compilation, registry, elementConverterOverride),
+                elementGenType,
                 isArray,
                 constructionTypeName!,
-                resolvedElementType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                elementTypeName,
                 resolvedElementType.IsValueType,
                 hasCapacityConstructor);
         }
 
-        return new GenJsonDataType.Primitive(type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
+        return null;
     }
 
     private static (EquatableList<string> Members, EquatableList<string> DistinctMembers) GetEnumMembers(INamedTypeSymbol enumType)
@@ -251,249 +284,6 @@ internal static class TypeClassifier
             }
         }
         return (new EquatableList<string>(members), new EquatableList<string>(distinctMembers));
-    }
-
-    internal static GenJsonDataType GetRootGenJsonDataType(
-        ITypeSymbol type,
-        Compilation compilation,
-        ConverterRegistry registry)
-    {
-        ITypeSymbol? converterType = null;
-        var targetTypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        var converterTypeName = registry.GetConverterForType(targetTypeName);
-        if (converterTypeName != null)
-        {
-            converterType = GetTypeByFullyQualifiedName(compilation, converterTypeName);
-        }
-
-        if (converterType != null)
-        {
-            bool isNullable = type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T ||
-                              type.NullableAnnotation == NullableAnnotation.Annotated ||
-                              (!type.IsValueType && type.NullableAnnotation == NullableAnnotation.None);
-            bool isValueType = type.IsValueType;
-
-            return new GenJsonDataType.CustomConverter(
-                converterType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                isNullable,
-                isValueType);
-        }
-
-        if (type.TypeKind == TypeKind.Enum && type is INamedTypeSymbol enumType)
-        {
-            var typeHasAsText = type.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "GenJson.GenJsonEnumAsTextAttribute");
-            var fallbackAttr = type.GetAttributes().FirstOrDefault(a => a.AttributeClass?.ToDisplayString() == "GenJson.GenJsonEnumFallbackAttribute");
-            string? fallbackValue = null;
-            if (fallbackAttr != null && fallbackAttr.ConstructorArguments.Length > 0)
-            {
-                var arg = fallbackAttr.ConstructorArguments[0];
-                if (arg.Value != null && arg.Type != null)
-                {
-                    fallbackValue = $"({arg.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)})({arg.Value})";
-                }
-            }
-
-            var underlyingType = enumType.EnumUnderlyingType?.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) ?? "int";
-            var (members, distinctMembers) = GetEnumMembers(enumType);
-            var isFlags = enumType.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "System.FlagsAttribute");
-            return new GenJsonDataType.Enum(type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), typeHasAsText, underlyingType, fallbackValue, members, distinctMembers, isFlags);
-        }
-
-        if (type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T &&
-            type is INamedTypeSymbol { TypeArguments.Length: > 0 } namedRaw)
-        {
-            return new GenJsonDataType.Nullable(GetRootGenJsonDataType(namedRaw.TypeArguments[0], compilation, registry));
-        }
-
-        switch (type.SpecialType)
-        {
-            case SpecialType.System_String:
-                return GenJsonDataType.String.Instance;
-            case SpecialType.System_Boolean:
-                return GenJsonDataType.Boolean.Instance;
-            case SpecialType.System_Char:
-                return GenJsonDataType.Char.Instance;
-            case SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Decimal:
-                return new GenJsonDataType.FloatingPoint(type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
-            case SpecialType.System_Int32:
-            case SpecialType.System_UInt32:
-            case SpecialType.System_Int64:
-            case SpecialType.System_UInt64:
-            case SpecialType.System_Int16:
-            case SpecialType.System_UInt16:
-            case SpecialType.System_Byte:
-            case SpecialType.System_SByte:
-                return new GenJsonDataType.Primitive(type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
-        }
-
-        var typeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        switch (typeName)
-        {
-            case "global::System.Guid" or "System.Guid":
-                return GenJsonDataType.Guid.Instance;
-            case "global::System.DateTime":
-            case "System.DateTime":
-                return GenJsonDataType.DateTime.Instance;
-            case "global::System.TimeSpan":
-            case "System.TimeSpan":
-                return GenJsonDataType.TimeSpan.Instance;
-            case "global::System.DateTimeOffset":
-            case "System.DateTimeOffset":
-                return GenJsonDataType.DateTimeOffset.Instance;
-            case "global::System.Version":
-            case "System.Version":
-                return GenJsonDataType.Version.Instance;
-            case "global::System.Uri":
-            case "System.Uri":
-                return GenJsonDataType.Uri.Instance;
-        }
-
-        if (ModelExtractor.HasGenJsonAttribute(type))
-        {
-            return new GenJsonDataType.Object(type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
-        }
-
-        if (TryGetDictionaryTypes(type, out var keyType, out var valueType))
-        {
-            var keyGenType = GetRootGenJsonDataType(keyType!, compilation, registry);
-            var valueGenType = GetRootGenJsonDataType(valueType!, compilation, registry);
-
-            string constructionTypeName;
-            bool hasCapacityConstructor = false;
-
-            if (type.IsAbstract || type.TypeKind == TypeKind.Interface)
-            {
-                constructionTypeName = $"global::System.Collections.Generic.Dictionary<{keyType!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}, {valueType!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}>";
-                hasCapacityConstructor = true;
-            }
-            else
-            {
-                constructionTypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                if (type is INamedTypeSymbol namedType)
-                {
-                    hasCapacityConstructor = namedType.Constructors.Any(c =>
-                        c.Parameters.Length == 1 &&
-                        c.Parameters[0].Type.SpecialType == SpecialType.System_Int32);
-                }
-            }
-
-            return new GenJsonDataType.Dictionary(
-                keyGenType,
-                valueGenType,
-                constructionTypeName,
-                keyType!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                valueType!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                valueType!.IsValueType,
-                hasCapacityConstructor);
-        }
-
-        ITypeSymbol? resolvedElementType = GetEnumerableElementType(type);
-        if (resolvedElementType != null)
-        {
-            var isArray = type is IArrayTypeSymbol;
-            string constructionTypeName;
-            bool hasCapacityConstructor = false;
-
-            if (isArray)
-            {
-                constructionTypeName = null!;
-            }
-            else if (type.IsAbstract || type.TypeKind == TypeKind.Interface)
-            {
-                constructionTypeName = $"global::System.Collections.Generic.List<{resolvedElementType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}>";
-                hasCapacityConstructor = true;
-            }
-            else
-            {
-                constructionTypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                if (type is INamedTypeSymbol namedType)
-                {
-                    hasCapacityConstructor = namedType.Constructors.Any(c =>
-                        c.Parameters.Length == 1 &&
-                        c.Parameters[0].Type.SpecialType == SpecialType.System_Int32);
-                }
-            }
-
-            return new GenJsonDataType.Enumerable(
-                GetRootGenJsonDataType(resolvedElementType, compilation, registry),
-                isArray,
-                constructionTypeName!,
-                resolvedElementType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                resolvedElementType.IsValueType,
-                hasCapacityConstructor);
-        }
-
-        return new GenJsonDataType.Primitive(type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
-    }
-
-    internal static bool IsSupportedType(ITypeSymbol type, Compilation compilation, ConverterRegistry registry)
-    {
-        if (type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T &&
-            type is INamedTypeSymbol { TypeArguments.Length: > 0 } namedRaw)
-        {
-            return IsSupportedType(namedRaw.TypeArguments[0], compilation, registry);
-        }
-
-        switch (type.SpecialType)
-        {
-            case SpecialType.System_String:
-            case SpecialType.System_Boolean:
-            case SpecialType.System_Char:
-            case SpecialType.System_Single:
-            case SpecialType.System_Double:
-            case SpecialType.System_Decimal:
-            case SpecialType.System_Int32:
-            case SpecialType.System_UInt32:
-            case SpecialType.System_Int64:
-            case SpecialType.System_UInt64:
-            case SpecialType.System_Int16:
-            case SpecialType.System_UInt16:
-            case SpecialType.System_Byte:
-            case SpecialType.System_SByte:
-                return true;
-        }
-
-        var typeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        switch (typeName)
-        {
-            case "global::System.Guid" or "System.Guid":
-            case "global::System.DateTime" or "System.DateTime":
-            case "global::System.TimeSpan" or "System.TimeSpan":
-            case "global::System.DateTimeOffset" or "System.DateTimeOffset":
-            case "global::System.Version" or "System.Version":
-            case "global::System.Uri" or "System.Uri":
-                return true;
-        }
-
-        if (type.TypeKind == TypeKind.Enum)
-        {
-            return true;
-        }
-
-        if (ModelExtractor.HasGenJsonAttribute(type))
-        {
-            return true;
-        }
-
-        var targetTypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        if (registry.GetConverterForType(targetTypeName) != null)
-        {
-            return true;
-        }
-
-        if (TryGetDictionaryTypes(type, out var keyType, out var valueType))
-        {
-            return IsSupportedType(keyType!, compilation, registry) && IsSupportedType(valueType!, compilation, registry);
-        }
-
-        var resolvedElementType = GetEnumerableElementType(type);
-        if (resolvedElementType != null)
-        {
-            return IsSupportedType(resolvedElementType, compilation, registry);
-        }
-
-        return false;
     }
 
     internal static bool GetBoolNamedArgument(AttributeData attr, string name)
@@ -572,28 +362,6 @@ internal static class TypeClassifier
 
                     break;
                 }
-        }
-
-        return null;
-    }
-
-    internal static INamedTypeSymbol? GetTypeByFullyQualifiedName(Compilation compilation, string name)
-    {
-        if (name.StartsWith("global::"))
-        {
-            name = name.Substring(8);
-        }
-
-        var type = compilation.GetTypeByMetadataName(name);
-        if (type != null) return type;
-
-        int lastDot = name.LastIndexOf('.');
-        while (lastDot != -1)
-        {
-            name = name.Substring(0, lastDot) + "+" + name.Substring(lastDot + 1);
-            type = compilation.GetTypeByMetadataName(name);
-            if (type != null) return type;
-            lastDot = name.LastIndexOf('.', lastDot - 1);
         }
 
         return null;

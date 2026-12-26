@@ -19,8 +19,6 @@ internal static class ModelExtractor
             return null;
         }
 
-        var compilation = context.SemanticModel.Compilation;
-
         bool isStatic = typeDeclaration.Modifiers.Any(SyntaxKind.StaticKeyword);
         bool isPartial = typeDeclaration.Modifiers.Any(SyntaxKind.PartialKeyword);
 
@@ -118,7 +116,11 @@ internal static class ModelExtractor
                                       nullableAnnotation == NullableAnnotation.Annotated ||
                                       (!memberType.IsValueType && nullableAnnotation == NullableAnnotation.None);
 
-                    var type = TypeClassifier.GetGenJsonDataType(member, null, memberType, compilation, registry);
+                    var type = TypeClassifier.GetGenJsonDataType(member, null, memberType, registry);
+                    if (type == null)
+                    {
+                        continue;
+                    }
                     bool isValueType = memberType.IsValueType;
 
                     var propName = GetJsonName(member, null, namingPolicy);
@@ -169,7 +171,11 @@ internal static class ModelExtractor
                         _ => throw new InvalidOperationException()
                     };
 
-                    var newType = TypeClassifier.GetGenJsonDataType(originalSymbol, param, originalType, compilation, registry);
+                    var newType = TypeClassifier.GetGenJsonDataType(originalSymbol, param, originalType, registry);
+                    if (newType == null)
+                    {
+                        continue;
+                    }
                     // IMPORTANT: For inherited parameters like "C" mapped to "A", we want to use the parameter's attributes if any,
                     // BUT if the parameter is just a pass-through (like C -> A), and C has NO attributes, we want A's JSON name.
                     // GetJsonName checks param first, then property.
@@ -304,7 +310,6 @@ internal static class ModelExtractor
             return null;
         }
 
-        var compilation = context.SemanticModel.Compilation;
         var isStatic = typeDeclaration.Modifiers.Any(SyntaxKind.StaticKeyword);
         var isPartial = typeDeclaration.Modifiers.Any(SyntaxKind.PartialKeyword);
 
@@ -320,16 +325,14 @@ internal static class ModelExtractor
             serializableAttr.ConstructorArguments.Length == 1 &&
             serializableAttr.ConstructorArguments[0].Value is ITypeSymbol typeSymbolArg)
         {
-            if (!TypeClassifier.IsSupportedType(typeSymbolArg, compilation, registry))
+            var resolvedType = TypeClassifier.GetGenJsonDataType(null, null, typeSymbolArg, registry);
+            if (resolvedType == null)
             {
                 return null;
             }
-            else
-            {
-                var resolvedType = TypeClassifier.GetRootGenJsonDataType(typeSymbolArg, compilation, registry);
-                var rawTypeName = typeSymbolArg.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                rootType = new RootTypeInfo(rawTypeName, resolvedType);
-            }
+
+            var rawTypeName = typeSymbolArg.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            rootType = new RootTypeInfo(rawTypeName, resolvedType);
         }
 
         var keyword = typeDeclaration.Keyword.Text;
