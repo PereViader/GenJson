@@ -137,5 +137,54 @@ namespace GenJson.Tests
             GenJsonWriter.WriteString(buffer, ref index, singleCharStr);
             Assert.That(charSize, Is.EqualTo(index), "GetSize(char) must match actual writer output size");
         }
+
+        [TestCase('"', """
+            \"
+            """)]
+        [TestCase('\\', """\\""")]
+        [TestCase('\b', """\b""")]
+        [TestCase('\f', """\f""")]
+        [TestCase('\n', """\n""")]
+        [TestCase('\r', """\r""")]
+        [TestCase('\t', """\t""")]
+        [TestCase('\0', """\u0000""")]
+        [TestCase('\x1f', """\u001f""")]
+        [TestCase('\uffff', """\uffff""")]
+        [TestCase('A', "A")]
+        [TestCase('á', "á")]
+        [TestCase('中', "中")]
+        public void WriteChar_CharAndUtf8_EscapeAndEncodeProperly(char value, string expectedInner)
+        {
+            string expected = $"\"{expectedInner}\"";
+
+            Span<char> charBuffer = stackalloc char[16];
+            int charIndex = 0;
+            GenJsonWriter.WriteChar(charBuffer, ref charIndex, value);
+            Assert.That(charBuffer.Slice(0, charIndex).ToString(), Is.EqualTo(expected));
+
+            Span<byte> utf8Buffer = stackalloc byte[16];
+            int utf8Index = 0;
+            GenJsonWriter.WriteChar(utf8Buffer, ref utf8Index, value);
+            Assert.That(System.Text.Encoding.UTF8.GetString(utf8Buffer.Slice(0, utf8Index)), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void WriteString_CharAndUtf8_AllEscapesMatchExpected()
+        {
+            string input = "a\"\\\b\f\n\r\t\0\x1f\uffffz";
+            string expected = """
+                "a\"\\\b\f\n\r\t\u0000\u001f\uffffz"
+                """;
+
+            Span<char> charBuffer = stackalloc char[64];
+            int charIndex = 0;
+            GenJsonWriter.WriteString(charBuffer, ref charIndex, input);
+            Assert.That(charBuffer.Slice(0, charIndex).ToString(), Is.EqualTo(expected));
+
+            Span<byte> utf8Buffer = stackalloc byte[64];
+            int utf8Index = 0;
+            GenJsonWriter.WriteString(utf8Buffer, ref utf8Index, input);
+            Assert.That(System.Text.Encoding.UTF8.GetString(utf8Buffer.Slice(0, utf8Index)), Is.EqualTo(expected));
+        }
     }
 }

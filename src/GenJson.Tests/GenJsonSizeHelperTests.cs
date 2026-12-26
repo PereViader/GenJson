@@ -580,5 +580,152 @@ namespace GenJson.Tests
                     $"GetSizeUtf8(DateTimeOffset) mismatch for {value:O}");
             }
         }
+
+        [TestCase(sbyte.MinValue, 4)]
+        [TestCase((sbyte)-100, 4)]
+        [TestCase((sbyte)-99, 3)]
+        [TestCase((sbyte)-10, 3)]
+        [TestCase((sbyte)-9, 2)]
+        [TestCase((sbyte)-1, 2)]
+        [TestCase((sbyte)0, 1)]
+        [TestCase((sbyte)1, 1)]
+        [TestCase((sbyte)9, 1)]
+        [TestCase((sbyte)10, 2)]
+        [TestCase((sbyte)99, 2)]
+        [TestCase((sbyte)100, 3)]
+        [TestCase(sbyte.MaxValue, 3)]
+        public void GetSize_SByte_Boundaries(sbyte value, int expected)
+        {
+            Assert.That(GenJsonSizeHelper.GetSize(value), Is.EqualTo(expected));
+        }
+
+        [TestCase(short.MinValue, 6)]
+        [TestCase((short)-10000, 6)]
+        [TestCase((short)-9999, 5)]
+        [TestCase((short)-1000, 5)]
+        [TestCase((short)-999, 4)]
+        [TestCase((short)-100, 4)]
+        [TestCase((short)-99, 3)]
+        [TestCase((short)-10, 3)]
+        [TestCase((short)-9, 2)]
+        [TestCase((short)-1, 2)]
+        [TestCase((short)0, 1)]
+        [TestCase((short)1, 1)]
+        [TestCase((short)9, 1)]
+        [TestCase((short)10, 2)]
+        [TestCase((short)99, 2)]
+        [TestCase((short)100, 3)]
+        [TestCase((short)999, 3)]
+        [TestCase((short)1000, 4)]
+        [TestCase((short)9999, 4)]
+        [TestCase((short)10000, 5)]
+        [TestCase(short.MaxValue, 5)]
+        public void GetSize_Short_Boundaries(short value, int expected)
+        {
+            Assert.That(GenJsonSizeHelper.GetSize(value), Is.EqualTo(expected));
+        }
+
+        [TestCase(int.MinValue, 11)]
+        [TestCase(-1000000000, 11)]
+        [TestCase(-999999999, 10)]
+        [TestCase(-100000000, 10)]
+        [TestCase(-99999999, 9)]
+        [TestCase(-10000000, 9)]
+        [TestCase(-9999999, 8)]
+        [TestCase(-1000000, 8)]
+        [TestCase(-999999, 7)]
+        [TestCase(-100000, 7)]
+        [TestCase(-99999, 6)]
+        [TestCase(-10000, 6)]
+        [TestCase(-9999, 5)]
+        [TestCase(-1000, 5)]
+        [TestCase(-999, 4)]
+        [TestCase(-100, 4)]
+        [TestCase(-99, 3)]
+        [TestCase(-10, 3)]
+        [TestCase(-9, 2)]
+        [TestCase(-1, 2)]
+        [TestCase(0, 1)]
+        [TestCase(1, 1)]
+        [TestCase(9, 1)]
+        [TestCase(10, 2)]
+        [TestCase(99, 2)]
+        [TestCase(100, 3)]
+        [TestCase(999, 3)]
+        [TestCase(1000, 4)]
+        [TestCase(9999, 4)]
+        [TestCase(10000, 5)]
+        [TestCase(99999, 5)]
+        [TestCase(100000, 6)]
+        [TestCase(999999, 6)]
+        [TestCase(1000000, 7)]
+        [TestCase(9999999, 7)]
+        [TestCase(10000000, 8)]
+        [TestCase(99999999, 8)]
+        [TestCase(100000000, 9)]
+        [TestCase(999999999, 9)]
+        [TestCase(1000000000, 10)]
+        [TestCase(int.MaxValue, 10)]
+        public void GetSize_Int_Boundaries(int value, int expected)
+        {
+            Assert.That(GenJsonSizeHelper.GetSize(value), Is.EqualTo(expected));
+        }
+
+        [TestCase(long.MinValue, 20)]
+        [TestCase(-1000000000000000000L, 20)]
+        [TestCase(-999999999999999999L, 19)]
+        [TestCase(-1000000000L, 11)]
+        [TestCase(-999999999L, 10)]
+        [TestCase(-1L, 2)]
+        [TestCase(0L, 1)]
+        [TestCase(1L, 1)]
+        [TestCase(999999999L, 9)]
+        [TestCase(1000000000L, 10)]
+        [TestCase(999999999999999999L, 18)]
+        [TestCase(1000000000000000000L, 19)]
+        [TestCase(long.MaxValue, 19)]
+        public void GetSize_Long_Boundaries(long value, int expected)
+        {
+            Assert.That(GenJsonSizeHelper.GetSize(value), Is.EqualTo(expected));
+        }
+
+        [TestCase(1, 0, -1, -1, 5)]
+        [TestCase(1, 2, 3, -1, 7)]
+        [TestCase(12, 34, 56, 78, 13)]
+        public void GetSizeUtf8_Version_MatchesGetSize(int major, int minor, int build, int revision, int expected)
+        {
+            var version = build < 0
+                ? new Version(major, minor)
+                : revision < 0
+                    ? new Version(major, minor, build)
+                    : new Version(major, minor, build, revision);
+
+            Assert.That(GenJsonSizeHelper.GetSize(version), Is.EqualTo(expected));
+            Assert.That(GenJsonSizeHelper.GetSizeUtf8(version), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void GetSizeUtf8_Char_MatchesWriterOutput_AllBmpChars()
+        {
+            Span<byte> buffer = stackalloc byte[16];
+            for (int i = 0; i <= char.MaxValue; i++)
+            {
+                char c = (char)i;
+                int index = 0;
+                GenJsonWriter.WriteChar(buffer, ref index, c);
+                Assert.That(GenJsonSizeHelper.GetSizeUtf8(c), Is.EqualTo(index),
+                    $"GetSizeUtf8(0x{i:X4}) mismatch with WriteChar");
+            }
+        }
+
+        [Test]
+        public void GetSizeUtf8_String_SurrogatePairFollowedByUffffAndAscii_MatchesWriterOutput()
+        {
+            string input = "á🚀\uffffa\0\x1f\"\\b\b\f\n\r\t\u07ff\u0800";
+            Span<byte> buffer = stackalloc byte[128];
+            int index = 0;
+            GenJsonWriter.WriteString(buffer, ref index, input);
+            Assert.That(GenJsonSizeHelper.GetSizeUtf8(input.AsSpan()), Is.EqualTo(index));
+        }
     }
 }

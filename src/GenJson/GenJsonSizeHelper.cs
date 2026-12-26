@@ -14,28 +14,11 @@ namespace GenJson
             return 3;
         }
 
-        public static int GetSize(sbyte value)
-        {
-            uint v = (uint)(value >= 0 ? value : -value);
-            int size = value >= 0 ? 0 : 1;
-            if (v < 10) return size + 1;
-            if (v < 100) return size + 2;
-            return size + 3;
-        }
+        public static int GetSize(sbyte value) =>
+            value >= 0 ? GetSize((byte)value) : 1 + GetSize((byte)(-(int)value));
 
-        public static int GetSize(short value)
-        {
-            uint v = (uint)(value >= 0 ? value : -value);
-            int size = value >= 0 ? 0 : 1;
-            if (v < 100)
-            {
-                if (v < 10) return size + 1;
-                return size + 2;
-            }
-            if (v < 1000) return size + 3;
-            if (v < 10000) return size + 4;
-            return size + 5;
-        }
+        public static int GetSize(short value) =>
+            value >= 0 ? GetSize((ushort)value) : 1 + GetSize((ushort)(-(int)value));
 
         public static int GetSize(ushort value)
         {
@@ -49,30 +32,8 @@ namespace GenJson
             return 5;
         }
 
-        public static int GetSize(int value)
-        {
-            uint v = (uint)(value >= 0 ? value : -value);
-            int size = value >= 0 ? 0 : 1;
-            if (v < 10000)
-            {
-                if (v < 100)
-                {
-                    if (v < 10) return size + 1;
-                    return size + 2;
-                }
-                if (v < 1000) return size + 3;
-                return size + 4;
-            }
-            if (v < 10000000)
-            {
-                if (v < 100000) return size + 5;
-                if (v < 1000000) return size + 6;
-                return size + 7;
-            }
-            if (v < 100000000) return size + 8;
-            if (v < 1000000000) return size + 9;
-            return size + 10;
-        }
+        public static int GetSize(int value) =>
+            value >= 0 ? GetSize((uint)value) : 1 + GetSize(unchecked((uint)(-value)));
 
         public static int GetSize(uint value)
         {
@@ -97,52 +58,8 @@ namespace GenJson
             return 10;
         }
 
-        public static int GetSize(long value)
-        {
-            ulong v = (ulong)(value >= 0 ? value : -value);
-            int size = value >= 0 ? 0 : 1;
-            if (v < 1000000000ul)
-            {
-                if (v < 10000)
-                {
-                    if (v < 100)
-                    {
-                        if (v < 10) return size + 1;
-                        return size + 2;
-                    }
-                    if (v < 1000) return size + 3;
-                    return size + 4;
-                }
-                if (v < 10000000)
-                {
-                    if (v < 100000) return size + 5;
-                    if (v < 1000000) return size + 6;
-                    return size + 7;
-                }
-                if (v < 100000000) return size + 8;
-                return size + 9;
-            }
-            if (v < 100000000000000ul)
-            {
-                if (v < 100000000000ul)
-                {
-                    if (v < 10000000000ul) return size + 10;
-                    return size + 11;
-                }
-                if (v < 1000000000000ul) return size + 12;
-                if (v < 10000000000000ul) return size + 13;
-                return size + 14;
-            }
-            if (v < 100000000000000000ul)
-            {
-                if (v < 1000000000000000ul) return size + 15;
-                if (v < 10000000000000000ul) return size + 16;
-                return size + 17;
-            }
-            if (v < 1000000000000000000ul) return size + 18;
-            if (v < 10000000000000000000ul) return size + 19;
-            return size + 20;
-        }
+        public static int GetSize(long value) =>
+            value >= 0 ? GetSize((ulong)value) : 1 + GetSize(unchecked((ulong)(-value)));
 
         public static int GetSize(ulong value)
         {
@@ -352,27 +269,18 @@ namespace GenJson
             return 0;
         }
 
-        public static int GetSizeUtf8(Version value)
-        {
-            Span<char> buffer = stackalloc char[128];
-            value.TryFormat(buffer, out int written);
-            return written + 2;
-        }
+        public static int GetSizeUtf8(Version value) => GetSize(value);
 
         public static int GetSizeUtf8(Uri value) => GetSizeUtf8(value.OriginalString.AsSpan());
 
-        public static int GetSizeUtf8(char c)
+        public static int GetSizeUtf8(char c) => c switch
         {
-            if (c == '"' || c == '\\') return 4;
-            if (c == '\b' || c == '\f' || c == '\n' || c == '\r' || c == '\t') return 4;
-            if (c == '\uffff' || c < 32) return 8;
-
-            if (c < 128) return 3;
-            
-            Span<char> chars = stackalloc char[1];
-            chars[0] = c;
-            return 2 + Encoding.UTF8.GetByteCount(chars);
-        }
+            '"' or '\\' or '\b' or '\f' or '\n' or '\r' or '\t' => 4,
+            '\uffff' or < (char)32 => 8,
+            < (char)128 => 3,
+            < (char)2048 => 4,
+            _ => 5
+        };
 
         public static int GetSizeUtf8(ReadOnlySpan<char> input)
         {
@@ -395,22 +303,29 @@ namespace GenJson
             for (; i < len; i++)
             {
                 char c = input[i];
-                if (c == '"' || c == '\\') length += 2;
-                else if (c == '\b' || c == '\f' || c == '\n' || c == '\r' || c == '\t') length += 2;
-                else if (c == 0xffff || c < 32) length += 6;
-                else if (c < 128) length += 1;
-                else
+                length += c switch
                 {
-                    int start = i;
-                    while (i < len && input[i] >= 128 && input[i] != 0xffff)
-                    {
-                        i++;
-                    }
-                    length += Encoding.UTF8.GetByteCount(input.Slice(start, i - start));
-                    i--;
-                }
+                    '"' or '\\' or '\b' or '\f' or '\n' or '\r' or '\t' => 2,
+                    '\uffff' or < (char)32 => 6,
+                    < (char)128 => 1,
+                    _ => GetNonAsciiRunByteCount(input, ref i)
+                };
             }
             return length;
+        }
+
+        private static int GetNonAsciiRunByteCount(ReadOnlySpan<char> input, ref int index)
+        {
+            int start = index;
+            int len = input.Length;
+            index++;
+            while (index < len && input[index] >= 128 && input[index] != 0xffff)
+            {
+                index++;
+            }
+            int byteCount = Encoding.UTF8.GetByteCount(input.Slice(start, index - start));
+            index--;
+            return byteCount;
         }
     }
 }
