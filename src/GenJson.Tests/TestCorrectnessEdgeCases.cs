@@ -486,6 +486,113 @@ namespace GenJson.Tests
             Assert.That(parsedUtf8.ChildDict["b"], Is.Null);
             Assert.That(parsedUtf8.NullableInts, Is.EqualTo(new int?[] { 1, null, 3 }));
         }
+
+        [TestCase("""{"Child":{"Name":"ok","Value":"not_an_int"}}""")]
+        [TestCase("""{"Child":{"Name":"ok"}}""")]
+        [TestCase("""{"Child":{"Value":1}}""")]
+        [TestCase("""{"Child":123}""")]
+        [TestCase("""{"Child":null}""")]
+        [TestCase("""{"Child":{"Name":"ok","Value":1""")]
+        public void TestNestedNonNullableObject_Malformed_ReturnsNull(string json)
+        {
+            Assert.That(NestedRequiredChildModel.FromJson(json), Is.Null);
+            Assert.That(NestedRequiredChildModel.FromJsonUtf8(Encoding.UTF8.GetBytes(json)), Is.Null);
+            Assert.That(NestedRequiredChildModel.TryFromJson(json, false, out var parsed), Is.False);
+            Assert.That(parsed, Is.Null);
+            Assert.That(NestedRequiredChildModel.TryFromJsonUtf8(Encoding.UTF8.GetBytes(json), false, out var parsedUtf8), Is.False);
+            Assert.That(parsedUtf8, Is.Null);
+        }
+
+        [TestCase("""{"NullableChild":{"Name":"ok","Value":"not_an_int"}}""")]
+        [TestCase("""{"NullableChild":{"Name":"ok"}}""")]
+        [TestCase("""{"NullableChild":{"Value":1}}""")]
+        [TestCase("""{"NullableChild":123}""")]
+        [TestCase("""{"NullableChild":{"Name":"ok","Value":1""")]
+        public void TestNestedNullableObject_Malformed_ReturnsNull(string json)
+        {
+            Assert.That(NestedOptionalMembersModel.FromJson(json), Is.Null);
+            Assert.That(NestedOptionalMembersModel.FromJsonUtf8(Encoding.UTF8.GetBytes(json)), Is.Null);
+        }
+
+        [TestCase("""{"Children":[{"Name":"ok","Value":"bad"}]}""")]
+        [TestCase("""{"Children":[{"Name":"ok","Value":1},{"Value":2}]}""")]
+        [TestCase("""{"Children":[123]}""")]
+        [TestCase("""{"NullableChildren":[{"Name":"ok","Value":"bad"}]}""")]
+        [TestCase("""{"NullableChildren":[null,{"Value":2}]}""")]
+        [TestCase("""{"NullableChildren":[123]}""")]
+        public void TestNestedObjectListElement_Malformed_ReturnsNull(string json)
+        {
+            Assert.That(NestedOptionalMembersModel.FromJson(json), Is.Null);
+            Assert.That(NestedOptionalMembersModel.FromJsonUtf8(Encoding.UTF8.GetBytes(json)), Is.Null);
+        }
+
+        [TestCase("""{"ChildDict":{"a":{"Name":"ok","Value":"bad"}}}""")]
+        [TestCase("""{"ChildDict":{"a":{"Name":"ok","Value":1},"b":{"Value":2}}}""")]
+        [TestCase("""{"ChildDict":{"a":123}}""")]
+        [TestCase("""{"NullableChildDict":{"a":{"Name":"ok","Value":"bad"}}}""")]
+        [TestCase("""{"NullableChildDict":{"a":null,"b":{"Value":2}}}""")]
+        [TestCase("""{"NullableChildDict":{"a":123}}""")]
+        public void TestNestedObjectDictionaryValue_Malformed_ReturnsNull(string json)
+        {
+            Assert.That(NestedOptionalMembersModel.FromJson(json), Is.Null);
+            Assert.That(NestedOptionalMembersModel.FromJsonUtf8(Encoding.UTF8.GetBytes(json)), Is.Null);
+        }
+
+        [Test]
+        public void TestNestedNullableObjects_ExplicitNullAndValid_Succeed()
+        {
+            var json = """{"NullableChild":null,"Children":[{"Name":"a","Value":1}],"NullableChildren":[{"Name":"b","Value":2},null],"ChildDict":{"k1":{"Name":"c","Value":3}},"NullableChildDict":{"k2":{"Name":"d","Value":4},"k3":null}}""";
+
+            var model = NestedOptionalMembersModel.FromJson(json);
+            Assert.That(model, Is.Not.Null);
+            Assert.That(model!.NullableChild, Is.Null);
+            Assert.That(model.Children, Is.Not.Null);
+            Assert.That(model.Children!.Count, Is.EqualTo(1));
+            Assert.That(model.Children[0].Name, Is.EqualTo("a"));
+            Assert.That(model.Children[0].Value, Is.EqualTo(1));
+            Assert.That(model.NullableChildren, Is.Not.Null);
+            Assert.That(model.NullableChildren!.Count, Is.EqualTo(2));
+            Assert.That(model.NullableChildren[0]!.Name, Is.EqualTo("b"));
+            Assert.That(model.NullableChildren[1], Is.Null);
+            Assert.That(model.ChildDict, Is.Not.Null);
+            Assert.That(model.ChildDict!["k1"].Value, Is.EqualTo(3));
+            Assert.That(model.NullableChildDict, Is.Not.Null);
+            Assert.That(model.NullableChildDict!["k2"]!.Value, Is.EqualTo(4));
+            Assert.That(model.NullableChildDict["k3"], Is.Null);
+
+            var utf8Model = NestedOptionalMembersModel.FromJsonUtf8(Encoding.UTF8.GetBytes(json));
+            Assert.That(utf8Model, Is.Not.Null);
+            Assert.That(utf8Model!.NullableChild, Is.Null);
+            Assert.That(utf8Model.Children, Is.Not.Null);
+            Assert.That(utf8Model.Children!.Count, Is.EqualTo(1));
+            Assert.That(utf8Model.Children[0].Name, Is.EqualTo("a"));
+            Assert.That(utf8Model.Children[0].Value, Is.EqualTo(1));
+            Assert.That(utf8Model.NullableChildren, Is.Not.Null);
+            Assert.That(utf8Model.NullableChildren!.Count, Is.EqualTo(2));
+            Assert.That(utf8Model.NullableChildren[0]!.Name, Is.EqualTo("b"));
+            Assert.That(utf8Model.NullableChildren[1], Is.Null);
+            Assert.That(utf8Model.ChildDict, Is.Not.Null);
+            Assert.That(utf8Model.ChildDict!["k1"].Value, Is.EqualTo(3));
+            Assert.That(utf8Model.NullableChildDict, Is.Not.Null);
+            Assert.That(utf8Model.NullableChildDict!["k2"]!.Value, Is.EqualTo(4));
+            Assert.That(utf8Model.NullableChildDict["k3"], Is.Null);
+        }
+
+        [Test]
+        public void TestNestedNonNullableObject_Valid_Succeeds()
+        {
+            var json = """{"Child":{"Name":"ok","Value":42}}""";
+
+            var model = NestedRequiredChildModel.FromJson(json);
+            Assert.That(model, Is.Not.Null);
+            Assert.That(model!.Child.Name, Is.EqualTo("ok"));
+            Assert.That(model.Child.Value, Is.EqualTo(42));
+
+            var utf8Model = NestedRequiredChildModel.FromJsonUtf8(Encoding.UTF8.GetBytes(json));
+            Assert.That(utf8Model, Is.Not.Null);
+            Assert.That(utf8Model!.Child.Name, Is.EqualTo("ok"));
+            Assert.That(utf8Model.Child.Value, Is.EqualTo(42));
+        }
     }
 }
 

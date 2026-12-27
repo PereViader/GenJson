@@ -1063,6 +1063,8 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
                 sb.Append(o.TypeName); // Assuming generated class has Parse
                 sb.Append($".{parseMethod}(json, ref index, useCountOptimization);");
                 sb.AppendLine();
+                sb.Append(indent);
+                sb.AppendLine($"if ({targetVar} == null) return null;");
                 break;
 
             case GenJsonDataType.Nullable n:
