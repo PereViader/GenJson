@@ -1649,5 +1649,115 @@ namespace GenJson.Tests
                 Assert.That(idx, Is.EqualTo(1), json);
             }
         }
+
+        [Test]
+        public void TryParse_EscapedValueTypes_CorrectnessAndZeroStringAlloc()
+        {
+            var expectedGuid = Guid.Parse("12345678-1234-1234-1234-1234567890ab");
+            var escapedGuid = """ "\u007b12345678-1234-1234-1234-1234567890ab\u007d" """.Trim();
+            var longEscapedGuid = "\"" + new string(' ', 140) + """\u007b12345678-1234-1234-1234-1234567890ab\u007d""" + "\"";
+
+            var expectedDt = new DateTime(2025, 5, 30, 22, 0, 0, DateTimeKind.Utc);
+            var escapedDt = """ "2025-05-30T22\u003a00\u003a00.0000000Z" """.Trim();
+            var longEscapedDt = "\"" + new string(' ', 140) + """2025-05-30T22\u003a00\u003a00.0000000Z""" + "\"";
+
+            var expectedDto = new DateTimeOffset(2025, 5, 30, 22, 0, 0, TimeSpan.FromHours(2));
+            var escapedDto = """ "2025-05-30T22\u003a00\u003a00.0000000+02\u003a00" """.Trim();
+            var longEscapedDto = "\"" + new string(' ', 140) + """2025-05-30T22\u003a00\u003a00.0000000+02\u003a00""" + "\"";
+
+            var expectedTs = new TimeSpan(0, 2, 3, 0);
+            var escapedTs = """ "02\u003a03\u003a00" """.Trim();
+            var longEscapedTs = "\"" + new string(' ', 140) + """02\u003a03\u003a00""" + "\"";
+
+            var expectedVer = new Version(1, 2, 3, 4);
+            var escapedVer = """ "1\u002e2\u002e3\u002e4" """.Trim();
+            var longEscapedVer = "\"" + new string(' ', 140) + """1\u002e2\u002e3\u002e4""" + "\"";
+            var invalidEscapedVer = """ "not\u002da\u002dversion" """.Trim();
+            var longInvalidEscapedVer = "\"" + new string(' ', 140) + """not\u002da\u002dversion""" + "\"";
+
+            // Correctness (stackalloc <= 128 and ArrayPool > 128)
+            int idx = 0;
+            Assert.That(GenJsonParser.TryParseGuid(escapedGuid.AsSpan(), ref idx, out Guid g), Is.True);
+            Assert.That(g, Is.EqualTo(expectedGuid));
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseGuid(longEscapedGuid.AsSpan(), ref idx, out g), Is.True);
+            Assert.That(g, Is.EqualTo(expectedGuid));
+
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseDateTime(escapedDt.AsSpan(), ref idx, out DateTime dt), Is.True);
+            Assert.That(dt, Is.EqualTo(expectedDt));
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseDateTime(longEscapedDt.AsSpan(), ref idx, out dt), Is.True);
+            Assert.That(dt, Is.EqualTo(expectedDt));
+
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseDateTimeOffset(escapedDto.AsSpan(), ref idx, out DateTimeOffset dto), Is.True);
+            Assert.That(dto, Is.EqualTo(expectedDto));
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseDateTimeOffset(longEscapedDto.AsSpan(), ref idx, out dto), Is.True);
+            Assert.That(dto, Is.EqualTo(expectedDto));
+
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseTimeSpan(escapedTs.AsSpan(), ref idx, out TimeSpan ts), Is.True);
+            Assert.That(ts, Is.EqualTo(expectedTs));
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseTimeSpan(longEscapedTs.AsSpan(), ref idx, out ts), Is.True);
+            Assert.That(ts, Is.EqualTo(expectedTs));
+
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseVersion(escapedVer.AsSpan(), ref idx, out Version? v), Is.True);
+            Assert.That(v, Is.EqualTo(expectedVer));
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseVersion(longEscapedVer.AsSpan(), ref idx, out v), Is.True);
+            Assert.That(v, Is.EqualTo(expectedVer));
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseVersion(invalidEscapedVer.AsSpan(), ref idx, out v), Is.False);
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseVersion(longInvalidEscapedVer.AsSpan(), ref idx, out v), Is.False);
+
+            // Warm-up (also primes ArrayPool<char>.Shared)
+            for (int i = 0; i < 64; i++)
+            {
+                idx = 0; GenJsonParser.TryParseGuid(escapedGuid.AsSpan(), ref idx, out g);
+                idx = 0; GenJsonParser.TryParseGuid(longEscapedGuid.AsSpan(), ref idx, out g);
+                idx = 0; GenJsonParser.TryParseDateTime(escapedDt.AsSpan(), ref idx, out dt);
+                idx = 0; GenJsonParser.TryParseDateTime(longEscapedDt.AsSpan(), ref idx, out dt);
+                idx = 0; GenJsonParser.TryParseDateTimeOffset(escapedDto.AsSpan(), ref idx, out dto);
+                idx = 0; GenJsonParser.TryParseDateTimeOffset(longEscapedDto.AsSpan(), ref idx, out dto);
+                idx = 0; GenJsonParser.TryParseTimeSpan(escapedTs.AsSpan(), ref idx, out ts);
+                idx = 0; GenJsonParser.TryParseTimeSpan(longEscapedTs.AsSpan(), ref idx, out ts);
+                idx = 0; GenJsonParser.TryParseVersion(invalidEscapedVer.AsSpan(), ref idx, out v);
+                idx = 0; GenJsonParser.TryParseVersion(longInvalidEscapedVer.AsSpan(), ref idx, out v);
+                idx = 0; GenJsonParser.TryParseVersion(escapedVer.AsSpan(), ref idx, out v);
+            }
+
+            long before, after;
+
+            before = GC.GetAllocatedBytesForCurrentThread();
+            idx = 0; GenJsonParser.TryParseGuid(escapedGuid.AsSpan(), ref idx, out g);
+            idx = 0; GenJsonParser.TryParseGuid(longEscapedGuid.AsSpan(), ref idx, out g);
+            idx = 0; GenJsonParser.TryParseDateTime(escapedDt.AsSpan(), ref idx, out dt);
+            idx = 0; GenJsonParser.TryParseDateTime(longEscapedDt.AsSpan(), ref idx, out dt);
+            idx = 0; GenJsonParser.TryParseDateTimeOffset(escapedDto.AsSpan(), ref idx, out dto);
+            idx = 0; GenJsonParser.TryParseDateTimeOffset(longEscapedDto.AsSpan(), ref idx, out dto);
+            idx = 0; GenJsonParser.TryParseTimeSpan(escapedTs.AsSpan(), ref idx, out ts);
+            idx = 0; GenJsonParser.TryParseTimeSpan(longEscapedTs.AsSpan(), ref idx, out ts);
+            idx = 0; GenJsonParser.TryParseVersion(invalidEscapedVer.AsSpan(), ref idx, out v);
+            idx = 0; GenJsonParser.TryParseVersion(longInvalidEscapedVer.AsSpan(), ref idx, out v);
+            after = GC.GetAllocatedBytesForCurrentThread();
+            Assert.That(after - before, Is.EqualTo(0));
+
+            // Valid Version allocates the Version object only (no intermediate string)
+            var unescapedVer = """ "1.2.3.4" """.Trim();
+            idx = 0; GenJsonParser.TryParseVersion(unescapedVer.AsSpan(), ref idx, out v);
+            long beforeUnescaped = GC.GetAllocatedBytesForCurrentThread();
+            idx = 0; GenJsonParser.TryParseVersion(unescapedVer.AsSpan(), ref idx, out v);
+            long unescapedAlloc = GC.GetAllocatedBytesForCurrentThread() - beforeUnescaped;
+
+            long beforeEscaped = GC.GetAllocatedBytesForCurrentThread();
+            idx = 0; GenJsonParser.TryParseVersion(escapedVer.AsSpan(), ref idx, out v);
+            long escapedAlloc = GC.GetAllocatedBytesForCurrentThread() - beforeEscaped;
+            Assert.That(escapedAlloc, Is.EqualTo(unescapedAlloc));
+        }
     }
 }

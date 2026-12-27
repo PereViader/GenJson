@@ -665,6 +665,34 @@ namespace GenJson.Tests
             Assert.That(utf8Obj.Array, Is.Empty);
             Assert.That(utf8Obj.Dictionary, Is.Empty);
         }
+
+        [Test]
+        public void TestVersionDictionary_Utf8_NoExtraKeyStringAllocation()
+        {
+            var json = """{"VersionDict":{"1.2.3.4":"v1","10.20.30.40":"v2"},"GuidDict":{},"DateTimeDict":{},"TimeSpanDict":{},"DoubleDict":{}}""";
+            var utf8Bytes = Encoding.UTF8.GetBytes(json);
+
+            // Warm-up
+            for (int i = 0; i < 64; i++)
+            {
+                _ = DictionaryKeyTypesModel.FromJson(json);
+                _ = DictionaryKeyTypesModel.FromJsonUtf8(utf8Bytes);
+            }
+
+            long beforeChar = GC.GetAllocatedBytesForCurrentThread();
+            var charModel = DictionaryKeyTypesModel.FromJson(json);
+            long charAlloc = GC.GetAllocatedBytesForCurrentThread() - beforeChar;
+
+            long beforeUtf8 = GC.GetAllocatedBytesForCurrentThread();
+            var utf8Model = DictionaryKeyTypesModel.FromJsonUtf8(utf8Bytes);
+            long utf8Alloc = GC.GetAllocatedBytesForCurrentThread() - beforeUtf8;
+
+            Assert.That(charModel, Is.Not.Null);
+            Assert.That(utf8Model, Is.Not.Null);
+            Assert.That(utf8Model!.VersionDict[new Version(1, 2, 3, 4)], Is.EqualTo("v1"));
+            Assert.That(utf8Model.VersionDict[new Version(10, 20, 30, 40)], Is.EqualTo("v2"));
+            Assert.That(utf8Alloc, Is.EqualTo(charAlloc));
+        }
     }
 }
 
