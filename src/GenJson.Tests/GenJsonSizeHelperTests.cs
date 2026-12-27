@@ -488,5 +488,97 @@ namespace GenJson.Tests
                     $"GetSize('\\x{(int)c:x2}') = {reportedSize} but writer emitted {actualSize} chars");
             }
         }
+
+        public static System.Collections.Generic.IEnumerable<DateTime> DateTimeTestValues()
+        {
+            DateTimeKind[] kinds = { DateTimeKind.Utc, DateTimeKind.Local, DateTimeKind.Unspecified };
+            foreach (var kind in kinds)
+            {
+                yield return DateTime.SpecifyKind(DateTime.MinValue, kind);
+                yield return DateTime.SpecifyKind(DateTime.MaxValue, kind);
+                yield return new DateTime(2024, 1, 15, 0, 0, 0, kind);
+                yield return new DateTime(2024, 6, 30, 12, 34, 56, kind).AddTicks(1);
+                yield return new DateTime(2024, 12, 31, 23, 59, 59, kind).AddTicks(1234567);
+                yield return new DateTime(1999, 7, 4, 8, 9, 10, kind).AddTicks(9870000);
+            }
+        }
+
+        public static System.Collections.Generic.IEnumerable<DateTimeOffset> DateTimeOffsetTestValues()
+        {
+            yield return DateTimeOffset.MinValue;
+            yield return DateTimeOffset.MaxValue;
+            yield return new DateTimeOffset(2024, 1, 15, 0, 0, 0, TimeSpan.Zero);
+            yield return new DateTimeOffset(2024, 6, 30, 12, 34, 56, TimeSpan.FromHours(5.5)).AddTicks(1);
+            yield return new DateTimeOffset(2024, 12, 31, 23, 59, 59, TimeSpan.FromHours(14)).AddTicks(1234567);
+            yield return new DateTimeOffset(1999, 7, 4, 8, 9, 10, TimeSpan.FromHours(-4)).AddTicks(9870000);
+            yield return new DateTimeOffset(2000, 2, 29, 1, 2, 3, TimeSpan.FromHours(-12)).AddTicks(500);
+            yield return new DateTimeOffset(2025, 3, 10, 6, 7, 8, new TimeSpan(-3, -30, 0));
+        }
+
+        [Test]
+        public void GetSize_DateTime_AllKindsAndEdgeCases()
+        {
+            Span<char> buffer = stackalloc char[128];
+            foreach (var value in DateTimeTestValues())
+            {
+                Assert.That(value.TryFormat(buffer, out int written, "O", System.Globalization.CultureInfo.InvariantCulture), Is.True);
+                int expected = written + 2;
+                Assert.That(GenJsonSizeHelper.GetSize(value), Is.EqualTo(expected),
+                    $"GetSize(DateTime) mismatch for {value:O} (Kind={value.Kind})");
+            }
+        }
+
+        [Test]
+        public void GetSizeUtf8_DateTime_AllKindsAndEdgeCases()
+        {
+            Span<byte> buffer = stackalloc byte[128];
+            foreach (var value in DateTimeTestValues())
+            {
+                Assert.That(System.Buffers.Text.Utf8Formatter.TryFormat(value, buffer, out int written, new System.Buffers.StandardFormat('O')), Is.True);
+                int expected = written + 2;
+                Assert.That(GenJsonSizeHelper.GetSizeUtf8(value), Is.EqualTo(expected),
+                    $"GetSizeUtf8(DateTime) mismatch for {value:O} (Kind={value.Kind})");
+            }
+        }
+
+        [Test]
+        public void GetSize_DateTime_ExpectedConstantsByKind()
+        {
+            var baseTime = new DateTime(2024, 6, 15, 10, 20, 30);
+            Assert.That(GenJsonSizeHelper.GetSize(DateTime.SpecifyKind(baseTime, DateTimeKind.Utc)), Is.EqualTo(30));
+            Assert.That(GenJsonSizeHelper.GetSize(DateTime.SpecifyKind(baseTime, DateTimeKind.Local)), Is.EqualTo(35));
+            Assert.That(GenJsonSizeHelper.GetSize(DateTime.SpecifyKind(baseTime, DateTimeKind.Unspecified)), Is.EqualTo(29));
+            Assert.That(GenJsonSizeHelper.GetSizeUtf8(DateTime.SpecifyKind(baseTime, DateTimeKind.Utc)), Is.EqualTo(30));
+            Assert.That(GenJsonSizeHelper.GetSizeUtf8(DateTime.SpecifyKind(baseTime, DateTimeKind.Local)), Is.EqualTo(35));
+            Assert.That(GenJsonSizeHelper.GetSizeUtf8(DateTime.SpecifyKind(baseTime, DateTimeKind.Unspecified)), Is.EqualTo(29));
+        }
+
+        [Test]
+        public void GetSize_DateTimeOffset_AllOffsetsAndEdgeCases()
+        {
+            Span<char> buffer = stackalloc char[128];
+            foreach (var value in DateTimeOffsetTestValues())
+            {
+                Assert.That(value.TryFormat(buffer, out int written, "O", System.Globalization.CultureInfo.InvariantCulture), Is.True);
+                int expected = written + 2;
+                Assert.That(expected, Is.EqualTo(35));
+                Assert.That(GenJsonSizeHelper.GetSize(value), Is.EqualTo(expected),
+                    $"GetSize(DateTimeOffset) mismatch for {value:O}");
+            }
+        }
+
+        [Test]
+        public void GetSizeUtf8_DateTimeOffset_AllOffsetsAndEdgeCases()
+        {
+            Span<byte> buffer = stackalloc byte[128];
+            foreach (var value in DateTimeOffsetTestValues())
+            {
+                Assert.That(System.Buffers.Text.Utf8Formatter.TryFormat(value, buffer, out int written, new System.Buffers.StandardFormat('O')), Is.True);
+                int expected = written + 2;
+                Assert.That(expected, Is.EqualTo(35));
+                Assert.That(GenJsonSizeHelper.GetSizeUtf8(value), Is.EqualTo(expected),
+                    $"GetSizeUtf8(DateTimeOffset) mismatch for {value:O}");
+            }
+        }
     }
 }
