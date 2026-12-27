@@ -9,6 +9,8 @@ namespace GenJson.SystemTextJson
 {
     public static class GenJsonStjOptions
     {
+        private static readonly JsonStringEnumConverter SharedEnumConverter = new JsonStringEnumConverter();
+
         /// <summary>
         /// Creates JsonSerializerOptions for System.Text.Json configured to align with GenJson serialization/deserialization.
         /// </summary>
@@ -313,7 +315,7 @@ namespace GenJson.SystemTextJson
 
                         if (serializeAsString)
                         {
-                            property.CustomConverter = new JsonStringEnumConverter();
+                            property.CustomConverter = SharedEnumConverter;
                         }
                     }
                 }

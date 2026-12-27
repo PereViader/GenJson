@@ -25,11 +25,22 @@ namespace GenJson.SystemTextJson
         private readonly GetSizeCharDelegate? _getSizeChar;
 
         private readonly IValueTypeReader<T>? _valueTypeReader;
-        private readonly MethodInfo? _readUtf8Method;
-        private readonly MethodInfo? _readCharMethod;
+        private readonly bool _hasReadUtf8Method;
+        private readonly bool _hasReadCharMethod;
+
+        [ThreadStatic]
+        private static ArrayBufferWriter<byte>? t_bufferWriter;
+
+        [ThreadStatic]
+        private static Utf8JsonWriter? t_jsonWriter;
+
+        private const int MaxCachedBufferCapacity = 65536;
 
         public GenJsonStjBridgeConverter(Type staticConverterType)
         {
+            MethodInfo? readUtf8MethodInfo = null;
+            MethodInfo? readCharMethodInfo = null;
+
             // 1. Try to bind UTF-8 methods
             var writeUtf8Method = staticConverterType.GetMethod("WriteJsonUtf8", BindingFlags.Public | BindingFlags.Static, null, new[] { typeof(Span<byte>), typeof(int).MakeByRefType(), typeof(T) }, null);
             if (writeUtf8Method != null)
@@ -44,11 +55,10 @@ namespace GenJson.SystemTextJson
                 {
                     _readUtf8 = (ReadUtf8Delegate)readUtf8Method.CreateDelegate(typeof(ReadUtf8Delegate));
                 }
-                else
+                else if (typeof(T).IsValueType && readUtf8Method.ReturnType == typeof(Nullable<>).MakeGenericType(typeof(T)))
                 {
-                    _readUtf8Method = readUtf8Method;
-                    var helperType = typeof(ValueTypeReaderHelper<,>).MakeGenericType(typeof(T), typeof(T));
-                    _valueTypeReader = (IValueTypeReader<T>)Activator.CreateInstance(helperType);
+                    readUtf8MethodInfo = readUtf8Method;
+                    _hasReadUtf8Method = true;
                 }
             }
 
@@ -72,15 +82,17 @@ namespace GenJson.SystemTextJson
                 {
                     _readChar = (ReadCharDelegate)readCharMethod.CreateDelegate(typeof(ReadCharDelegate));
                 }
-                else
+                else if (typeof(T).IsValueType && readCharMethod.ReturnType == typeof(Nullable<>).MakeGenericType(typeof(T)))
                 {
-                    _readCharMethod = readCharMethod;
-                    if (_valueTypeReader == null)
-                    {
-                        var helperType = typeof(ValueTypeReaderHelper<,>).MakeGenericType(typeof(T), typeof(T));
-                        _valueTypeReader = (IValueTypeReader<T>)Activator.CreateInstance(helperType);
-                    }
+                    readCharMethodInfo = readCharMethod;
+                    _hasReadCharMethod = true;
                 }
+            }
+
+            if (_hasReadUtf8Method || _hasReadCharMethod)
+            {
+                var helperType = typeof(ValueTypeReaderHelper<>).MakeGenericType(typeof(T));
+                _valueTypeReader = (IValueTypeReader<T>)Activator.CreateInstance(helperType, readUtf8MethodInfo, readCharMethodInfo)!;
             }
 
             var getSizeCharMethod = staticConverterType.GetMethod("GetSize", BindingFlags.Public | BindingFlags.Static, null, new[] { typeof(T) }, null);
@@ -101,41 +113,186 @@ namespace GenJson.SystemTextJson
 
         public override T? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
-            if (reader.TokenType == JsonTokenType.Null)
+            switch (reader.TokenType)
             {
-                return default;
+                case JsonTokenType.Null:
+                    return default;
+
+                case JsonTokenType.String:
+                    return ReadStringToken(ref reader);
+
+                case JsonTokenType.Number:
+                case JsonTokenType.True:
+                case JsonTokenType.False:
+                    return ReadRawToken(ref reader);
+
+                default:
+                {
+                    using (var doc = JsonDocument.ParseValue(ref reader))
+                    {
+                        var buffer = t_bufferWriter;
+                        var writer = t_jsonWriter;
+                        t_bufferWriter = null;
+                        t_jsonWriter = null;
+
+                        if (buffer == null)
+                        {
+                            buffer = new ArrayBufferWriter<byte>();
+                        }
+                        else
+                        {
+                            buffer.Clear();
+                        }
+
+                        if (writer == null)
+                        {
+                            writer = new Utf8JsonWriter(buffer);
+                        }
+                        else
+                        {
+                            writer.Reset(buffer);
+                        }
+
+                        try
+                        {
+                            doc.RootElement.WriteTo(writer);
+                            writer.Flush();
+                            return ReadFromUtf8(buffer.WrittenSpan);
+                        }
+                        finally
+                        {
+                            if (buffer.Capacity <= MaxCachedBufferCapacity)
+                            {
+                                buffer.Clear();
+                                writer.Reset(buffer);
+                                t_bufferWriter = buffer;
+                                t_jsonWriter = writer;
+                            }
+                            else
+                            {
+                                writer.Dispose();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        private T? ReadStringToken(ref Utf8JsonReader reader)
+        {
+            int rawLength = reader.HasValueSequence ? checked((int)reader.ValueSequence.Length) : reader.ValueSpan.Length;
+            int totalLength = rawLength + 2;
+
+            if (totalLength <= 256)
+            {
+                Span<byte> buffer = stackalloc byte[totalLength];
+                buffer[0] = (byte)'"';
+                if (reader.HasValueSequence)
+                {
+                    reader.ValueSequence.CopyTo(buffer.Slice(1, rawLength));
+                }
+                else
+                {
+                    reader.ValueSpan.CopyTo(buffer.Slice(1, rawLength));
+                }
+                buffer[totalLength - 1] = (byte)'"';
+                return ReadFromUtf8(buffer);
             }
 
-            using (var doc = JsonDocument.ParseValue(ref reader))
+            byte[] rented = ArrayPool<byte>.Shared.Rent(totalLength);
+            try
             {
-                if (_readUtf8 != null)
+                rented[0] = (byte)'"';
+                if (reader.HasValueSequence)
                 {
-                    byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(doc.RootElement);
-                    int index = 0;
-                    return _readUtf8(bytes, ref index);
+                    reader.ValueSequence.CopyTo(rented.AsSpan(1, rawLength));
                 }
-                else if (_valueTypeReader != null && _readUtf8Method != null)
+                else
                 {
-                    byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(doc.RootElement);
-                    int index = 0;
-                    return _valueTypeReader.ReadUtf8(bytes, ref index, _readUtf8Method);
+                    reader.ValueSpan.CopyTo(rented.AsSpan(1, rawLength));
                 }
-                else if (_readChar != null)
+                rented[totalLength - 1] = (byte)'"';
+                return ReadFromUtf8(rented.AsSpan(0, totalLength));
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(rented);
+            }
+        }
+
+        private T? ReadRawToken(ref Utf8JsonReader reader)
+        {
+            if (!reader.HasValueSequence)
+            {
+                return ReadFromUtf8(reader.ValueSpan);
+            }
+
+            int rawLength = checked((int)reader.ValueSequence.Length);
+            if (rawLength <= 256)
+            {
+                Span<byte> buffer = stackalloc byte[rawLength];
+                reader.ValueSequence.CopyTo(buffer);
+                return ReadFromUtf8(buffer);
+            }
+
+            byte[] rented = ArrayPool<byte>.Shared.Rent(rawLength);
+            try
+            {
+                reader.ValueSequence.CopyTo(rented.AsSpan(0, rawLength));
+                return ReadFromUtf8(rented.AsSpan(0, rawLength));
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(rented);
+            }
+        }
+
+        private T? ReadFromUtf8(ReadOnlySpan<byte> utf8Bytes)
+        {
+            if (_readUtf8 != null)
+            {
+                int index = 0;
+                return _readUtf8(utf8Bytes, ref index);
+            }
+            if (_valueTypeReader != null && _hasReadUtf8Method)
+            {
+                int index = 0;
+                return _valueTypeReader.ReadUtf8(utf8Bytes, ref index);
+            }
+            if (_readChar != null || (_valueTypeReader != null && _hasReadCharMethod))
+            {
+                int maxCharCount = System.Text.Encoding.UTF8.GetMaxCharCount(utf8Bytes.Length);
+                if (maxCharCount <= 256)
                 {
-                    string jsonStr = doc.RootElement.GetRawText();
-                    int index = 0;
-                    return _readChar(jsonStr.AsSpan(), ref index);
+                    Span<char> charBuffer = stackalloc char[maxCharCount];
+                    int written = System.Text.Encoding.UTF8.GetChars(utf8Bytes, charBuffer);
+                    return ReadFromChars(charBuffer.Slice(0, written));
                 }
-                else if (_valueTypeReader != null && _readCharMethod != null)
+
+                char[] rentedChars = ArrayPool<char>.Shared.Rent(maxCharCount);
+                try
                 {
-                    string jsonStr = doc.RootElement.GetRawText();
-                    int index = 0;
-                    return _valueTypeReader.ReadChar(jsonStr.AsSpan(), ref index, _readCharMethod);
+                    int written = System.Text.Encoding.UTF8.GetChars(utf8Bytes, rentedChars);
+                    return ReadFromChars(rentedChars.AsSpan(0, written));
+                }
+                finally
+                {
+                    ArrayPool<char>.Shared.Return(rentedChars);
                 }
             }
 
             ThrowHelper.ThrowDeserializationNotSupported();
             return default;
+        }
+
+        private T? ReadFromChars(ReadOnlySpan<char> chars)
+        {
+            int index = 0;
+            if (_readChar != null)
+            {
+                return _readChar(chars, ref index);
+            }
+            return _valueTypeReader!.ReadChar(chars, ref index);
         }
 
         public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options)
@@ -197,32 +354,38 @@ namespace GenJson.SystemTextJson
 
     internal interface IValueTypeReader<T>
     {
-        T ReadUtf8(ReadOnlySpan<byte> span, ref int index, MethodInfo method);
-        T ReadChar(ReadOnlySpan<char> span, ref int index, MethodInfo method);
+        T ReadUtf8(ReadOnlySpan<byte> span, ref int index);
+        T ReadChar(ReadOnlySpan<char> span, ref int index);
     }
 
-    internal class ValueTypeReaderHelper<TVal, T> : IValueTypeReader<T> where TVal : struct
+    internal sealed class ValueTypeReaderHelper<TVal> : IValueTypeReader<TVal> where TVal : struct
     {
         private delegate TVal? ReadUtf8NullableDelegate(ReadOnlySpan<byte> span, ref int index);
         private delegate TVal? ReadCharNullableDelegate(ReadOnlySpan<char> span, ref int index);
 
-        private ReadUtf8NullableDelegate? _utf8Delegate;
-        private ReadCharNullableDelegate? _charDelegate;
+        private readonly ReadUtf8NullableDelegate? _utf8Delegate;
+        private readonly ReadCharNullableDelegate? _charDelegate;
 
-        public T ReadUtf8(ReadOnlySpan<byte> span, ref int index, MethodInfo method)
+        public ValueTypeReaderHelper(MethodInfo? utf8Method, MethodInfo? charMethod)
         {
-            _utf8Delegate ??= (ReadUtf8NullableDelegate)method.CreateDelegate(typeof(ReadUtf8NullableDelegate));
-            var res = _utf8Delegate(span, ref index);
-            if (res == null) return default!;
-            return (T)(object)res.Value;
+            if (utf8Method != null)
+            {
+                _utf8Delegate = (ReadUtf8NullableDelegate)utf8Method.CreateDelegate(typeof(ReadUtf8NullableDelegate));
+            }
+            if (charMethod != null)
+            {
+                _charDelegate = (ReadCharNullableDelegate)charMethod.CreateDelegate(typeof(ReadCharNullableDelegate));
+            }
         }
 
-        public T ReadChar(ReadOnlySpan<char> span, ref int index, MethodInfo method)
+        public TVal ReadUtf8(ReadOnlySpan<byte> span, ref int index)
         {
-            _charDelegate ??= (ReadCharNullableDelegate)method.CreateDelegate(typeof(ReadCharNullableDelegate));
-            var res = _charDelegate(span, ref index);
-            if (res == null) return default!;
-            return (T)(object)res.Value;
+            return _utf8Delegate!(span, ref index).GetValueOrDefault();
+        }
+
+        public TVal ReadChar(ReadOnlySpan<char> span, ref int index)
+        {
+            return _charDelegate!(span, ref index).GetValueOrDefault();
         }
     }
 }

@@ -1759,5 +1759,72 @@ namespace GenJson.Tests
             long escapedAlloc = GC.GetAllocatedBytesForCurrentThread() - beforeEscaped;
             Assert.That(escapedAlloc, Is.EqualTo(unescapedAlloc));
         }
+
+        [TestCase("\u0661")] // Arabic-Indic digit one
+        [TestCase("\u0968")] // Devanagari digit two
+        [TestCase("\uFF13")] // Fullwidth digit three
+        public void NonAsciiDigits_AreRejected(string nonAsciiDigit)
+        {
+            int idx = 0;
+            Assert.That(GenJsonParser.TryParseInt(nonAsciiDigit.AsSpan(), ref idx, out int _), Is.False);
+            Assert.That(idx, Is.EqualTo(0));
+
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseUInt(nonAsciiDigit.AsSpan(), ref idx, out uint _), Is.False);
+            Assert.That(idx, Is.EqualTo(0));
+
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseShort(nonAsciiDigit.AsSpan(), ref idx, out short _), Is.False);
+            Assert.That(idx, Is.EqualTo(0));
+
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseUShort(nonAsciiDigit.AsSpan(), ref idx, out ushort _), Is.False);
+            Assert.That(idx, Is.EqualTo(0));
+
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseByte(nonAsciiDigit.AsSpan(), ref idx, out byte _), Is.False);
+            Assert.That(idx, Is.EqualTo(0));
+
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseSByte(nonAsciiDigit.AsSpan(), ref idx, out sbyte _), Is.False);
+            Assert.That(idx, Is.EqualTo(0));
+
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseLong(nonAsciiDigit.AsSpan(), ref idx, out long _), Is.False);
+            Assert.That(idx, Is.EqualTo(0));
+
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseULong(nonAsciiDigit.AsSpan(), ref idx, out ulong _), Is.False);
+            Assert.That(idx, Is.EqualTo(0));
+
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseDouble(nonAsciiDigit.AsSpan(), ref idx, out double _), Is.False);
+            Assert.That(idx, Is.EqualTo(0));
+
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseFloat(nonAsciiDigit.AsSpan(), ref idx, out float _), Is.False);
+            Assert.That(idx, Is.EqualTo(0));
+
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseDecimal(nonAsciiDigit.AsSpan(), ref idx, out decimal _), Is.False);
+            Assert.That(idx, Is.EqualTo(0));
+
+            var quoted = $"\"{nonAsciiDigit}\"";
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseLong(quoted.AsSpan(), ref idx, out long _), Is.False);
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseDouble(quoted.AsSpan(), ref idx, out double _), Is.False);
+
+            // Trailing non-ASCII digit stops ASCII scan instead of consuming it
+            var mixed = $"12{nonAsciiDigit},";
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseInt(mixed.AsSpan(), ref idx, out int mixedVal), Is.True);
+            Assert.That(mixedVal, Is.EqualTo(12));
+            Assert.That(idx, Is.EqualTo(2));
+
+            idx = 0;
+            Assert.That(GenJsonParser.TrySkipValue(nonAsciiDigit.AsSpan(), ref idx), Is.False);
+            Assert.That(idx, Is.EqualTo(0));
+        }
     }
 }

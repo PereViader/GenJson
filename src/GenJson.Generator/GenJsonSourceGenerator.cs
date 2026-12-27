@@ -1368,7 +1368,7 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
                         sb.Append($"if (!global::GenJson.GenJsonParser.{parserPrefix}StringSpan(json, ref index, out var {keyStrVar}, out var {escapedVar})) return null;");
                         sb.AppendLine();
 
-                        if (!(d.KeyType is GenJsonDataType.String || d.KeyType is GenJsonDataType.Uri))
+                        if (!(d.KeyType is GenJsonDataType.String || d.KeyType is GenJsonDataType.Uri || d.KeyType is GenJsonDataType.Char))
                         {
                             sb.Append(loopIndent);
                             sb.AppendLine($"if ({escapedVar}) return null;");
@@ -1392,36 +1392,80 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
                         {
                             if (enumKeyType.AsString)
                             {
-                                if (isUtf8)
+                                var members = enumKeyType.Members.Value;
+                                if (members.Count == 0)
                                 {
-                                    int mIdx = 0;
-                                    foreach (var member in enumKeyType.Members.Value)
-                                    {
-                                        var utf8Bytes = System.Text.Encoding.UTF8.GetBytes(member);
-                                        var utf8BytesStr = string.Join(", ", utf8Bytes.Select(b => $"(byte){b}"));
-                                        sb.Append(loopIndent);
-                                        sb.AppendLine($"global::System.ReadOnlySpan<byte> expectedDictEnum_{depth}_{mIdx++} = new byte[] {{ {utf8BytesStr} }};");
-                                    }
-                                    int checkIdx = 0;
                                     sb.Append(loopIndent);
-                                    foreach (var member in enumKeyType.Members.Value)
-                                    {
-                                        sb.AppendLine($"if (global::System.MemoryExtensions.SequenceEqual({keyStrVar}, expectedDictEnum_{depth}_{checkIdx++})) {keyVar} = {enumKeyType.TypeName}.{member};");
-                                        sb.Append(loopIndent);
-                                        sb.Append("else ");
-                                    }
                                     sb.AppendLine(skipInvalidDictionaryEnumKey);
                                 }
                                 else
                                 {
+                                    var groups = members
+                                        .GroupBy(m => isUtf8 ? System.Text.Encoding.UTF8.GetByteCount(m) : m.Length)
+                                        .OrderBy(g => g.Key);
+                                    int mIdx = 0;
+
                                     sb.Append(loopIndent);
-                                    foreach (var member in enumKeyType.Members.Value)
+                                    sb.AppendLine($"switch ({keyStrVar}.Length)");
+                                    sb.Append(loopIndent);
+                                    sb.AppendLine("{");
+                                    foreach (var group in groups)
                                     {
-                                        sb.AppendLine($"if (global::System.MemoryExtensions.SequenceEqual({keyStrVar}, global::System.MemoryExtensions.AsSpan(\"{member}\"))) {keyVar} = {enumKeyType.TypeName}.{member};");
                                         sb.Append(loopIndent);
-                                        sb.Append("else ");
+                                        sb.AppendLine($"    case {group.Key}:");
+                                        if (isUtf8)
+                                        {
+                                            sb.Append(loopIndent);
+                                            sb.AppendLine("    {");
+                                            var groupMembers = group.ToList();
+                                            var startIdx = mIdx;
+                                            foreach (var member in groupMembers)
+                                            {
+                                                var utf8Bytes = System.Text.Encoding.UTF8.GetBytes(member);
+                                                var utf8BytesStr = string.Join(", ", utf8Bytes.Select(b => $"(byte){b}"));
+                                                sb.Append(loopIndent);
+                                                sb.AppendLine($"        global::System.ReadOnlySpan<byte> expectedDictEnum_{depth}_{mIdx++} = new byte[] {{ {utf8BytesStr} }};");
+                                            }
+                                            int checkIdx = startIdx;
+                                            bool firstInGroup = true;
+                                            foreach (var member in groupMembers)
+                                            {
+                                                sb.Append(loopIndent);
+                                                sb.Append("        ");
+                                                if (!firstInGroup) sb.Append("else ");
+                                                sb.AppendLine($"if (global::System.MemoryExtensions.SequenceEqual({keyStrVar}, expectedDictEnum_{depth}_{checkIdx++})) {keyVar} = {enumKeyType.TypeName}.{member};");
+                                                firstInGroup = false;
+                                            }
+                                            sb.Append(loopIndent);
+                                            sb.AppendLine($"        else {skipInvalidDictionaryEnumKey}");
+                                            sb.Append(loopIndent);
+                                            sb.AppendLine("        break;");
+                                            sb.Append(loopIndent);
+                                            sb.AppendLine("    }");
+                                        }
+                                        else
+                                        {
+                                            bool firstInGroup = true;
+                                            foreach (var member in group)
+                                            {
+                                                sb.Append(loopIndent);
+                                                sb.Append("        ");
+                                                if (!firstInGroup) sb.Append("else ");
+                                                sb.AppendLine($"if (global::System.MemoryExtensions.SequenceEqual({keyStrVar}, global::System.MemoryExtensions.AsSpan(\"{member}\"))) {keyVar} = {enumKeyType.TypeName}.{member};");
+                                                firstInGroup = false;
+                                            }
+                                            sb.Append(loopIndent);
+                                            sb.AppendLine($"        else {skipInvalidDictionaryEnumKey}");
+                                            sb.Append(loopIndent);
+                                            sb.AppendLine("        break;");
+                                        }
                                     }
-                                    sb.AppendLine(skipInvalidDictionaryEnumKey);
+                                    sb.Append(loopIndent);
+                                    sb.AppendLine("    default:");
+                                    sb.Append(loopIndent);
+                                    sb.AppendLine($"        {skipInvalidDictionaryEnumKey}");
+                                    sb.Append(loopIndent);
+                                    sb.AppendLine("}");
                                 }
                             }
                             else
@@ -1485,6 +1529,21 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
                                 case GenJsonDataType.String:
                                     sb.Append(loopIndent);
                                     sb.AppendLine($"{keyVar} = {escapedVar} ? global::GenJson.GenJsonParser.{(isUtf8 ? "UnescapeStringUtf8" : "UnescapeString")}({keyStrVar}) : {(isUtf8 ? $"global::System.Text.Encoding.UTF8.GetString({keyStrVar})" : $"new string({keyStrVar})")};");
+                                    break;
+                                case GenJsonDataType.Char:
+                                    sb.Append(loopIndent);
+                                    if (isUtf8)
+                                    {
+                                        sb.AppendLine($"if (!{escapedVar} && {keyStrVar}.Length == 1 && {keyStrVar}[0] < 128) {{ {keyVar} = (char){keyStrVar}[0]; }}");
+                                        sb.Append(loopIndent);
+                                        sb.AppendLine($"else {{ var charKeyStr{depth} = {escapedVar} ? global::GenJson.GenJsonParser.UnescapeStringUtf8({keyStrVar}) : global::System.Text.Encoding.UTF8.GetString({keyStrVar}); if (charKeyStr{depth}.Length != 1) return null; {keyVar} = charKeyStr{depth}[0]; }}");
+                                    }
+                                    else
+                                    {
+                                        sb.AppendLine($"if (!{escapedVar}) {{ if ({keyStrVar}.Length != 1) return null; {keyVar} = {keyStrVar}[0]; }}");
+                                        sb.Append(loopIndent);
+                                        sb.AppendLine($"else {{ var charKeyStr{depth} = global::GenJson.GenJsonParser.UnescapeString({keyStrVar}); if (charKeyStr{depth}.Length != 1) return null; {keyVar} = charKeyStr{depth}[0]; }}");
+                                    }
                                     break;
                                 case GenJsonDataType.Primitive:
                                 case GenJsonDataType.FloatingPoint:
@@ -2473,6 +2532,25 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
                                 sb.AppendLine(isUtf8 ? "span[index++] = (byte)'\"';" : "span[index++] = '\"';");
                                 break;
                             }
+                        case GenJsonDataType.Boolean:
+                            if (isUtf8)
+                            {
+                                sb.AppendLine($"if ({kvpVar}.Key) {{ span[index++] = (byte)'\"'; span[index++] = (byte)'t'; span[index++] = (byte)'r'; span[index++] = (byte)'u'; span[index++] = (byte)'e'; span[index++] = (byte)'\"'; }}");
+                                sb.Append(loopIndentDict);
+                                sb.AppendLine("else { span[index++] = (byte)'\"'; span[index++] = (byte)'f'; span[index++] = (byte)'a'; span[index++] = (byte)'l'; span[index++] = (byte)'s'; span[index++] = (byte)'e'; span[index++] = (byte)'\"'; }");
+                            }
+                            else
+                            {
+                                sb.AppendLine($"if ({kvpVar}.Key) {{ span[index++] = '\"'; span[index++] = 't'; span[index++] = 'r'; span[index++] = 'u'; span[index++] = 'e'; span[index++] = '\"'; }}");
+                                sb.Append(loopIndentDict);
+                                sb.AppendLine("else { span[index++] = '\"'; span[index++] = 'f'; span[index++] = 'a'; span[index++] = 'l'; span[index++] = 's'; span[index++] = 'e'; span[index++] = '\"'; }");
+                            }
+                            break;
+                        case GenJsonDataType.Char:
+                            sb.Append("global::GenJson.GenJsonWriter.WriteChar(span, ref index, ");
+                            sb.Append(kvpVar);
+                            sb.AppendLine(".Key);");
+                            break;
                         case GenJsonDataType.String:
                             sb.Append("global::GenJson.GenJsonWriter.WriteString(span, ref index, ");
                             sb.Append(kvpVar);
@@ -2599,15 +2677,15 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
         foreach (var prop in allProperties)
         {
             string indent = "            ";
+            string valueAccessor = $"this.{prop.Name}";
             if (prop.IsNullable)
             {
-                sb.Append(indent);
-                sb.Append("if (this.");
-                sb.Append(prop.Name);
-                sb.AppendLine(" is not null)");
-                sb.Append(indent);
-                sb.AppendLine("{");
-                indent = "                ";
+                sb.AppendLine("            {");
+                sb.AppendLine($"                var _prop = this.{prop.Name};");
+                sb.AppendLine("                if (_prop is not null)");
+                sb.AppendLine("                {");
+                indent = "                    ";
+                valueAccessor = "_prop";
             }
 
             sb.Append(indent);
@@ -2628,8 +2706,7 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
                     sb.AppendLine(";");
 
                     sb.Append(subIndent);
-                    sb.Append($"size += {sizeHelper}(this.");
-                    sb.Append(prop.Name);
+                    sb.Append($"size += {sizeHelper}({valueAccessor}");
                     sb.AppendLine(".Length);");
 
                     sb.Append(subIndent);
@@ -2639,7 +2716,7 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
                 {
                     sb.Append(subIndent);
                     sb.AppendLine("{");
-                    GenerateGetCollectionCount(sb, subIndent, prop.Name, en.IsArray);
+                    GenerateGetCollectionCount(sb, subIndent, valueAccessor, en.IsArray);
 
                     sb.Append(subIndent);
                     sb.AppendLine("    if (_count >= 0)");
@@ -2675,8 +2752,7 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
                 sb.AppendLine(";");
 
                 sb.Append(subIndent);
-                sb.Append($"size += {sizeHelper}(this.");
-                sb.Append(prop.Name);
+                sb.Append($"size += {sizeHelper}({valueAccessor}");
                 sb.AppendLine(".Count);");
 
                 sb.Append(subIndent);
@@ -2690,10 +2766,11 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
             sb.Append(GetEscapedKeyLength(prop.JsonName, isUtf8, isCount: false)); // "Key":
             sb.AppendLine(";");
 
-            GenerateSizeValue(sb, prop.Type, $"this.{prop.Name}", indent, 0, isUtf8);
+            GenerateSizeValue(sb, prop.Type, valueAccessor, indent, 0, isUtf8);
 
             if (prop.IsNullable)
             {
+                sb.AppendLine("                }");
                 sb.AppendLine("            }");
             }
         }
@@ -2998,15 +3075,15 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
         foreach (var prop in allProperties)
         {
             string indent = "            ";
+            string valueAccessor = $"this.{prop.Name}";
             if (prop.IsNullable)
             {
-                sb.Append(indent);
-                sb.Append("if (this.");
-                sb.Append(prop.Name);
-                sb.AppendLine(" is not null)");
-                sb.Append(indent);
-                sb.AppendLine("{");
-                indent = "                ";
+                sb.AppendLine("            {");
+                sb.AppendLine($"                var _prop = this.{prop.Name};");
+                sb.AppendLine("                if (_prop is not null)");
+                sb.AppendLine("                {");
+                indent = "                    ";
+                valueAccessor = "_prop";
             }
 
             sb.Append(indent);
@@ -3034,14 +3111,12 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
                     sb.Append(subIndent);
                     if (isUtf8)
                     {
-                        sb.Append("{ if (!global::System.Buffers.Text.Utf8Formatter.TryFormat(this.");
-                        sb.Append(prop.Name);
+                        sb.Append($"{{ if (!global::System.Buffers.Text.Utf8Formatter.TryFormat({valueAccessor}");
                         sb.AppendLine(".Length, span.Slice(index), out int written))");
                     }
                     else
                     {
-                        sb.Append("{ if (!this.");
-                        sb.Append(prop.Name);
+                        sb.Append($"{{ if (!{valueAccessor}");
                         sb.AppendLine(".Length.TryFormat(span.Slice(index), out int written, default, System.Globalization.CultureInfo.InvariantCulture))");
                     }
                     sb.Append(subIndent);
@@ -3056,7 +3131,7 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
                 {
                     sb.Append(subIndent);
                     sb.AppendLine("{");
-                    GenerateGetCollectionCount(sb, subIndent, prop.Name, en.IsArray);
+                    GenerateGetCollectionCount(sb, subIndent, valueAccessor, en.IsArray);
 
                     sb.Append(subIndent);
                     sb.AppendLine("    if (_count >= 0)");
@@ -3100,14 +3175,12 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
                 sb.Append(subIndent);
                 if (isUtf8)
                 {
-                    sb.Append("{ if (!global::System.Buffers.Text.Utf8Formatter.TryFormat(this.");
-                    sb.Append(prop.Name);
+                    sb.Append($"{{ if (!global::System.Buffers.Text.Utf8Formatter.TryFormat({valueAccessor}");
                     sb.AppendLine(".Count, span.Slice(index), out int written))");
                 }
                 else
                 {
-                    sb.Append("{ if (!this.");
-                    sb.Append(prop.Name);
+                    sb.Append($"{{ if (!{valueAccessor}");
                     sb.AppendLine(".Count.TryFormat(span.Slice(index), out int written, default, System.Globalization.CultureInfo.InvariantCulture))");
                 }
                 sb.Append(subIndent);
@@ -3123,10 +3196,11 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
 
             GenerateKeyWrite(sb, indent, prop.JsonName, isUtf8, isCount: false);
 
-            GenerateWriteJsonValue(sb, prop.Type, $"this.{prop.Name}", indent, 0, isUtf8);
+            GenerateWriteJsonValue(sb, prop.Type, valueAccessor, indent, 0, isUtf8);
 
             if (prop.IsNullable)
             {
+                sb.AppendLine("                }");
                 sb.AppendLine("            }");
             }
         }
@@ -3135,13 +3209,13 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
 
 
 
-    private void GenerateGetCollectionCount(StringBuilder sb, string indent, string propName, bool isArray)
+    private void GenerateGetCollectionCount(StringBuilder sb, string indent, string valueAccessor, bool isArray)
     {
         sb.Append(indent);
         sb.AppendLine("    int _count = -1;");
         sb.Append(indent);
         string memberName = isArray ? "Length" : "Count";
-        sb.AppendLine($"    if (this.{propName} != null) _count = this.{propName}.{memberName};");
+        sb.AppendLine($"    if ({valueAccessor} != null) _count = {valueAccessor}.{memberName};");
     }
 
     private void GenerateFromJson(StringBuilder sb, ClassData data, string newModifier, bool isUtf8)
@@ -3661,42 +3735,74 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
             sb.Append($"if (!global::GenJson.GenJsonParser.{parserPrefix}StringSpan(json, ref index, out enumSpan_{safeTarget}, out enumEscaped_{safeTarget}))");
             sb.Append($" return null;"); sb.AppendLine();
 
-            // Build an if-else chain instead of a switch since we can't switch on spans in all C# versions easily (or we need if chains anyway for spans)
+            // Switch on span length first to avoid linear comparisons across all enum members
             sb.Append(indent);
             sb.AppendLine($"bool enumFound_{safeTarget} = false;");
             sb.Append(indent);
             sb.AppendLine($"if (!enumEscaped_{safeTarget})");
             sb.Append(indent);
             sb.AppendLine("{");
-            if (isUtf8)
+            var members = en.Members.Value;
+            if (members.Count > 0)
             {
+                var groups = members
+                    .GroupBy(m => isUtf8 ? System.Text.Encoding.UTF8.GetByteCount(m) : m.Length)
+                    .OrderBy(g => g.Key);
                 int mIdx = 0;
-                foreach (var member in en.Members.Value)
-                {
-                    var utf8Bytes = System.Text.Encoding.UTF8.GetBytes(member);
-                    var utf8BytesStr = string.Join(", ", utf8Bytes.Select(b => $"(byte){b}"));
-                    sb.Append(indent);
-                    sb.Append("    ");
-                    sb.AppendLine($"global::System.ReadOnlySpan<byte> expected_{safeTarget}_{mIdx++} = new byte[] {{ {utf8BytesStr} }};");
-                }
-            }
 
-            bool first = true;
-            int checkIdx = 0;
-            foreach (var member in en.Members.Value)
-            {
                 sb.Append(indent);
-                sb.Append("    ");
-                if (!first) sb.Append("else ");
-                if (isUtf8)
+                sb.AppendLine($"    switch (enumSpan_{safeTarget}.Length)");
+                sb.Append(indent);
+                sb.AppendLine("    {");
+                foreach (var group in groups)
                 {
-                    sb.AppendLine($"if (global::System.MemoryExtensions.SequenceEqual(enumSpan_{safeTarget}, expected_{safeTarget}_{checkIdx++})) {{ {targetVar} = {en.TypeName}.{member}; enumFound_{safeTarget} = true; }}");
+                    sb.Append(indent);
+                    sb.AppendLine($"        case {group.Key}:");
+                    if (isUtf8)
+                    {
+                        sb.Append(indent);
+                        sb.AppendLine("        {");
+                        var groupMembers = group.ToList();
+                        var startIdx = mIdx;
+                        foreach (var member in groupMembers)
+                        {
+                            var utf8Bytes = System.Text.Encoding.UTF8.GetBytes(member);
+                            var utf8BytesStr = string.Join(", ", utf8Bytes.Select(b => $"(byte){b}"));
+                            sb.Append(indent);
+                            sb.AppendLine($"            global::System.ReadOnlySpan<byte> expected_{safeTarget}_{mIdx++} = new byte[] {{ {utf8BytesStr} }};");
+                        }
+                        int checkIdx = startIdx;
+                        bool firstInGroup = true;
+                        foreach (var member in groupMembers)
+                        {
+                            sb.Append(indent);
+                            sb.Append("            ");
+                            if (!firstInGroup) sb.Append("else ");
+                            sb.AppendLine($"if (global::System.MemoryExtensions.SequenceEqual(enumSpan_{safeTarget}, expected_{safeTarget}_{checkIdx++})) {{ {targetVar} = {en.TypeName}.{member}; enumFound_{safeTarget} = true; }}");
+                            firstInGroup = false;
+                        }
+                        sb.Append(indent);
+                        sb.AppendLine("            break;");
+                        sb.Append(indent);
+                        sb.AppendLine("        }");
+                    }
+                    else
+                    {
+                        bool firstInGroup = true;
+                        foreach (var member in group)
+                        {
+                            sb.Append(indent);
+                            sb.Append("            ");
+                            if (!firstInGroup) sb.Append("else ");
+                            sb.AppendLine($"if (global::System.MemoryExtensions.SequenceEqual(enumSpan_{safeTarget}, global::System.MemoryExtensions.AsSpan(\"{member}\"))) {{ {targetVar} = {en.TypeName}.{member}; enumFound_{safeTarget} = true; }}");
+                            firstInGroup = false;
+                        }
+                        sb.Append(indent);
+                        sb.AppendLine("            break;");
+                    }
                 }
-                else
-                {
-                    sb.AppendLine($"if (global::System.MemoryExtensions.SequenceEqual(enumSpan_{safeTarget}, global::System.MemoryExtensions.AsSpan(\"{member}\"))) {{ {targetVar} = {en.TypeName}.{member}; enumFound_{safeTarget} = true; }}");
-                }
-                first = false;
+                sb.Append(indent);
+                sb.AppendLine("    }");
             }
             sb.Append(indent);
             sb.AppendLine("}");
@@ -3706,14 +3812,19 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
             sb.AppendLine("{");
             sb.Append(indent);
             sb.AppendLine($"    enumStr_{safeTarget} = global::GenJson.GenJsonParser.{(isUtf8 ? "UnescapeStringUtf8" : "UnescapeString")}(enumSpan_{safeTarget});");
-            first = true;
-            foreach (var member in en.Members.Value)
+            if (members.Count > 0)
             {
                 sb.Append(indent);
-                sb.Append("    ");
-                if (!first) sb.Append("else ");
-                sb.AppendLine($"if (enumStr_{safeTarget} == \"{member}\") {{ {targetVar} = {en.TypeName}.{member}; enumFound_{safeTarget} = true; }}");
-                first = false;
+                sb.AppendLine($"    switch (enumStr_{safeTarget})");
+                sb.Append(indent);
+                sb.AppendLine("    {");
+                foreach (var member in members)
+                {
+                    sb.Append(indent);
+                    sb.AppendLine($"        case \"{member}\": {targetVar} = {en.TypeName}.{member}; enumFound_{safeTarget} = true; break;");
+                }
+                sb.Append(indent);
+                sb.AppendLine("    }");
             }
             sb.Append(indent);
             sb.AppendLine("}");

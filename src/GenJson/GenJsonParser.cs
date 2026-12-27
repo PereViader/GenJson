@@ -9,9 +9,9 @@ namespace GenJson
 {
     public static class GenJsonParser
     {
-        private static readonly byte[] NullBytes = Encoding.UTF8.GetBytes("null");
-        private static readonly byte[] TrueBytes = Encoding.UTF8.GetBytes("true");
-        private static readonly byte[] FalseBytes = Encoding.UTF8.GetBytes("false");
+        private static ReadOnlySpan<byte> NullBytes => new byte[] { (byte)'n', (byte)'u', (byte)'l', (byte)'l' };
+        private static ReadOnlySpan<byte> TrueBytes => new byte[] { (byte)'t', (byte)'r', (byte)'u', (byte)'e' };
+        private static ReadOnlySpan<byte> FalseBytes => new byte[] { (byte)'f', (byte)'a', (byte)'l', (byte)'s', (byte)'e' };
 
 
         public static bool TryExpect(ReadOnlySpan<char> json, ref int index, char expected)
@@ -503,7 +503,7 @@ namespace GenJson
         {
             var start = index;
             if (index < json.Length && json[index] == '-') index++;
-            while (index < json.Length && (char.IsDigit(json[index]))) index++;
+            while (index < json.Length && (IsAsciiDigit(json[index]))) index++;
             if (index > start)
             {
                 var slice = json.Slice(start, index - start);
@@ -547,7 +547,7 @@ namespace GenJson
         public static bool TryParseUInt(ReadOnlySpan<char> json, ref int index, out uint result)
         {
             var start = index;
-            while (index < json.Length && (char.IsDigit(json[index]))) index++;
+            while (index < json.Length && (IsAsciiDigit(json[index]))) index++;
             if (index > start)
             {
                 var slice = json.Slice(start, index - start);
@@ -591,7 +591,7 @@ namespace GenJson
         {
             var start = index;
             if (index < json.Length && json[index] == '-') index++;
-            while (index < json.Length && (char.IsDigit(json[index]))) index++;
+            while (index < json.Length && (IsAsciiDigit(json[index]))) index++;
             if (index > start)
             {
                 var slice = json.Slice(start, index - start);
@@ -635,7 +635,7 @@ namespace GenJson
         public static bool TryParseUShort(ReadOnlySpan<char> json, ref int index, out ushort result)
         {
             var start = index;
-            while (index < json.Length && (char.IsDigit(json[index]))) index++;
+            while (index < json.Length && (IsAsciiDigit(json[index]))) index++;
             if (index > start)
             {
                 var slice = json.Slice(start, index - start);
@@ -678,7 +678,7 @@ namespace GenJson
         public static bool TryParseByte(ReadOnlySpan<char> json, ref int index, out byte result)
         {
             var start = index;
-            while (index < json.Length && (char.IsDigit(json[index]))) index++;
+            while (index < json.Length && (IsAsciiDigit(json[index]))) index++;
             if (index > start)
             {
                 var slice = json.Slice(start, index - start);
@@ -722,7 +722,7 @@ namespace GenJson
         {
             var start = index;
             if (index < json.Length && json[index] == '-') index++;
-            while (index < json.Length && (char.IsDigit(json[index]))) index++;
+            while (index < json.Length && (IsAsciiDigit(json[index]))) index++;
             if (index > start)
             {
                 var slice = json.Slice(start, index - start);
@@ -735,7 +735,7 @@ namespace GenJson
                 var valueStart = index + 1;
                 var curr = valueStart;
                 if (curr < json.Length && json[curr] == '-') curr++;
-                while (curr < json.Length && (char.IsDigit(json[curr]))) curr++;
+                while (curr < json.Length && (IsAsciiDigit(json[curr]))) curr++;
 
                 if (curr < json.Length && json[curr] == '"')
                 {
@@ -767,7 +767,7 @@ namespace GenJson
         {
             var start = index;
             if (index < json.Length && json[index] == '-') index++;
-            while (index < json.Length && (char.IsDigit(json[index]))) index++;
+            while (index < json.Length && (IsAsciiDigit(json[index]))) index++;
             if (index > start)
             {
                 var slice = json.Slice(start, index - start);
@@ -780,7 +780,7 @@ namespace GenJson
                 var valueStart = index + 1;
                 var curr = valueStart;
                 if (curr < json.Length && json[curr] == '-') curr++;
-                while (curr < json.Length && (char.IsDigit(json[curr]))) curr++;
+                while (curr < json.Length && (IsAsciiDigit(json[curr]))) curr++;
 
                 if (curr < json.Length && json[curr] == '"')
                 {
@@ -811,7 +811,7 @@ namespace GenJson
         public static bool TryParseULong(ReadOnlySpan<char> json, ref int index, out ulong result)
         {
             var start = index;
-            while (index < json.Length && (char.IsDigit(json[index]))) index++;
+            while (index < json.Length && (IsAsciiDigit(json[index]))) index++;
             if (index > start)
             {
                 var slice = json.Slice(start, index - start);
@@ -823,7 +823,7 @@ namespace GenJson
             {
                 var valueStart = index + 1;
                 var curr = valueStart;
-                while (curr < json.Length && (char.IsDigit(json[curr]))) curr++;
+                while (curr < json.Length && (IsAsciiDigit(json[curr]))) curr++;
 
                 if (curr < json.Length && json[curr] == '"')
                 {
@@ -860,7 +860,7 @@ namespace GenJson
                 return false;
             }
             if (index < json.Length && json[index] == '-') index++;
-            while (index < json.Length && (char.IsDigit(json[index]) || json[index] == '.' || json[index] == 'e' || json[index] == 'E' || json[index] == '+' || json[index] == '-')) index++;
+            while (index < json.Length && (IsAsciiDigit(json[index]) || json[index] == '.' || json[index] == 'e' || json[index] == 'E' || json[index] == '+' || json[index] == '-')) index++;
             if (index > start)
             {
                 var slice = json.Slice(start, index - start);
@@ -881,7 +881,7 @@ namespace GenJson
                 }
                 else
                 {
-                    while (curr < json.Length && (char.IsDigit(json[curr]) || json[curr] == '.' || json[curr] == 'e' || json[curr] == 'E' || json[curr] == '+' || json[curr] == '-')) curr++;
+                    while (curr < json.Length && (IsAsciiDigit(json[curr]) || json[curr] == '.' || json[curr] == 'e' || json[curr] == 'E' || json[curr] == '+' || json[curr] == '-')) curr++;
                 }
 
                 if (curr < json.Length && json[curr] == '"')
@@ -928,7 +928,7 @@ namespace GenJson
                 return false;
             }
             if (index < json.Length && json[index] == '-') index++;
-            while (index < json.Length && (char.IsDigit(json[index]) || json[index] == '.' || json[index] == 'e' || json[index] == 'E' || json[index] == '+' || json[index] == '-')) index++;
+            while (index < json.Length && (IsAsciiDigit(json[index]) || json[index] == '.' || json[index] == 'e' || json[index] == 'E' || json[index] == '+' || json[index] == '-')) index++;
             if (index > start)
             {
                 var slice = json.Slice(start, index - start);
@@ -949,7 +949,7 @@ namespace GenJson
                 }
                 else
                 {
-                    while (curr < json.Length && (char.IsDigit(json[curr]) || json[curr] == '.' || json[curr] == 'e' || json[curr] == 'E' || json[curr] == '+' || json[curr] == '-')) curr++;
+                    while (curr < json.Length && (IsAsciiDigit(json[curr]) || json[curr] == '.' || json[curr] == 'e' || json[curr] == 'E' || json[curr] == '+' || json[curr] == '-')) curr++;
                 }
 
                 if (curr < json.Length && json[curr] == '"')
@@ -991,7 +991,7 @@ namespace GenJson
         {
             var start = index;
             if (index < json.Length && json[index] == '-') index++;
-            while (index < json.Length && (char.IsDigit(json[index]) || json[index] == '.' || json[index] == 'e' || json[index] == 'E' || json[index] == '+' || json[index] == '-')) index++;
+            while (index < json.Length && (IsAsciiDigit(json[index]) || json[index] == '.' || json[index] == 'e' || json[index] == 'E' || json[index] == '+' || json[index] == '-')) index++;
             if (index > start)
             {
                 var slice = json.Slice(start, index - start);
@@ -1004,7 +1004,7 @@ namespace GenJson
                 var valueStart = index + 1;
                 var curr = valueStart;
                 if (curr < json.Length && json[curr] == '-') curr++;
-                while (curr < json.Length && (char.IsDigit(json[curr]) || json[curr] == '.' || json[curr] == 'e' || json[curr] == 'E' || json[curr] == '+' || json[curr] == '-')) curr++;
+                while (curr < json.Length && (IsAsciiDigit(json[curr]) || json[curr] == '.' || json[curr] == 'e' || json[curr] == 'E' || json[curr] == '+' || json[curr] == '-')) curr++;
 
                 if (curr < json.Length && json[curr] == '"')
                 {
@@ -1318,7 +1318,7 @@ namespace GenJson
                     if (json[index] == ',') index++;
                 }
             }
-            else if (char.IsDigit(c) || c == '-')
+            else if (IsAsciiDigit(c) || c == '-')
             {
                 var slice = json.Slice(index);
                 var offset = slice.IndexOfAny(',', '}', ']');
@@ -2904,6 +2904,8 @@ namespace GenJson
                     return false;
             }
         }
+
+        private static bool IsAsciiDigit(char c) => (uint)(c - '0') <= 9;
 
         private static bool IsHexDigit(char c)
         {
