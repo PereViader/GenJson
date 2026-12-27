@@ -669,9 +669,12 @@ namespace GenJson.Tests
             index = 0;
             Assert.That(GenJsonParser.MatchesKey("\"a\\\"b\"".AsSpan(), ref index, "a\"c"), Is.False);
 
-            // Branch: unknown escape character just treats it as character
+            // Branch: invalid escape character is rejected and restores index
             index = 0;
-            Assert.That(GenJsonParser.MatchesKey("\"a\\xb\"".AsSpan(), ref index, "axb"), Is.True);
+            Assert.That(GenJsonParser.MatchesKey("""
+                "a\xb"
+                """.AsSpan(), ref index, "axb"), Is.False);
+            Assert.That(index, Is.EqualTo(0));
 
             // Branch: EOF mid-escape
             index = 0;
@@ -1242,6 +1245,315 @@ namespace GenJson.Tests
             idx = 0;
             Assert.That(GenJsonParser.TryParseUri(jsonUri.AsSpan(), ref idx, out Uri? parsedUri), Is.True);
             Assert.That(parsedUri, Is.EqualTo(uri));
+        }
+
+        [Test]
+        public void TryParseNumerics_CharSpan_QuotedNumbers_ValidAndInvalid()
+        {
+            var json = """{"i":"-42","ui":"42","s":"-32768","us":"65535","b":"255"}""";
+
+            int idx = 5;
+            Assert.That(GenJsonParser.TryParseInt(json.AsSpan(), ref idx, out int i), Is.True);
+            Assert.That(i, Is.EqualTo(-42));
+            Assert.That(idx, Is.EqualTo(10));
+
+            idx = 5;
+            Assert.That(GenJsonParser.TryParseInt(json.AsSpan(), ref idx, out int? ni), Is.True);
+            Assert.That(ni, Is.EqualTo(-42));
+            Assert.That(idx, Is.EqualTo(10));
+
+            idx = 16;
+            Assert.That(GenJsonParser.TryParseUInt(json.AsSpan(), ref idx, out uint ui), Is.True);
+            Assert.That(ui, Is.EqualTo(42u));
+            Assert.That(idx, Is.EqualTo(20));
+
+            idx = 16;
+            Assert.That(GenJsonParser.TryParseUInt(json.AsSpan(), ref idx, out uint? nui), Is.True);
+            Assert.That(nui, Is.EqualTo(42u));
+            Assert.That(idx, Is.EqualTo(20));
+
+            idx = 25;
+            Assert.That(GenJsonParser.TryParseShort(json.AsSpan(), ref idx, out short s), Is.True);
+            Assert.That(s, Is.EqualTo(short.MinValue));
+            Assert.That(idx, Is.EqualTo(33));
+
+            idx = 25;
+            Assert.That(GenJsonParser.TryParseShort(json.AsSpan(), ref idx, out short? ns), Is.True);
+            Assert.That(ns, Is.EqualTo(short.MinValue));
+            Assert.That(idx, Is.EqualTo(33));
+
+            idx = 39;
+            Assert.That(GenJsonParser.TryParseUShort(json.AsSpan(), ref idx, out ushort us), Is.True);
+            Assert.That(us, Is.EqualTo(ushort.MaxValue));
+            Assert.That(idx, Is.EqualTo(46));
+
+            idx = 39;
+            Assert.That(GenJsonParser.TryParseUShort(json.AsSpan(), ref idx, out ushort? nus), Is.True);
+            Assert.That(nus, Is.EqualTo(ushort.MaxValue));
+            Assert.That(idx, Is.EqualTo(46));
+
+            idx = 51;
+            Assert.That(GenJsonParser.TryParseByte(json.AsSpan(), ref idx, out byte b), Is.True);
+            Assert.That(b, Is.EqualTo(byte.MaxValue));
+            Assert.That(idx, Is.EqualTo(56));
+
+            idx = 51;
+            Assert.That(GenJsonParser.TryParseByte(json.AsSpan(), ref idx, out byte? nb), Is.True);
+            Assert.That(nb, Is.EqualTo(byte.MaxValue));
+            Assert.That(idx, Is.EqualTo(56));
+
+            // Invalid quoted inputs restore index and return default/null
+            var invalidInputs = new[]
+            {
+                """
+                "abc"
+                """,
+                """
+                ""
+                """,
+                """
+                "-"
+                """,
+                """
+                "42a"
+                """,
+                """
+                "42
+                """
+            };
+
+            foreach (var input in invalidInputs)
+            {
+                idx = 0;
+                Assert.That(GenJsonParser.TryParseInt(input.AsSpan(), ref idx, out int badI), Is.False, input);
+                Assert.That(badI, Is.EqualTo(0));
+                Assert.That(idx, Is.EqualTo(0));
+
+                Assert.That(GenJsonParser.TryParseUInt(input.AsSpan(), ref idx, out uint badUi), Is.False, input);
+                Assert.That(badUi, Is.EqualTo(0u));
+                Assert.That(idx, Is.EqualTo(0));
+
+                Assert.That(GenJsonParser.TryParseShort(input.AsSpan(), ref idx, out short badS), Is.False, input);
+                Assert.That(badS, Is.EqualTo((short)0));
+                Assert.That(idx, Is.EqualTo(0));
+
+                Assert.That(GenJsonParser.TryParseUShort(input.AsSpan(), ref idx, out ushort badUs), Is.False, input);
+                Assert.That(badUs, Is.EqualTo((ushort)0));
+                Assert.That(idx, Is.EqualTo(0));
+
+                Assert.That(GenJsonParser.TryParseByte(input.AsSpan(), ref idx, out byte badB), Is.False, input);
+                Assert.That(badB, Is.EqualTo((byte)0));
+                Assert.That(idx, Is.EqualTo(0));
+            }
+
+            // Signed negative rejected for unsigned types
+            var neg = """
+                "-1"
+                """;
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseUInt(neg.AsSpan(), ref idx, out uint? negUi), Is.False);
+            Assert.That(negUi, Is.Null);
+            Assert.That(idx, Is.EqualTo(0));
+
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseUShort(neg.AsSpan(), ref idx, out ushort? negUs), Is.False);
+            Assert.That(negUs, Is.Null);
+            Assert.That(idx, Is.EqualTo(0));
+
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseByte(neg.AsSpan(), ref idx, out byte? negB), Is.False);
+            Assert.That(negB, Is.Null);
+            Assert.That(idx, Is.EqualTo(0));
+
+            // Overflow in quotes
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseInt("""
+                "2147483648"
+                """.AsSpan(), ref idx, out int _), Is.False);
+            Assert.That(idx, Is.EqualTo(0));
+
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseUInt("""
+                "4294967296"
+                """.AsSpan(), ref idx, out uint _), Is.False);
+            Assert.That(idx, Is.EqualTo(0));
+
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseShort("""
+                "32768"
+                """.AsSpan(), ref idx, out short _), Is.False);
+            Assert.That(idx, Is.EqualTo(0));
+
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseShort("""
+                "-32769"
+                """.AsSpan(), ref idx, out short _), Is.False);
+            Assert.That(idx, Is.EqualTo(0));
+
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseUShort("""
+                "65536"
+                """.AsSpan(), ref idx, out ushort _), Is.False);
+            Assert.That(idx, Is.EqualTo(0));
+
+            idx = 0;
+            Assert.That(GenJsonParser.TryParseByte("""
+                "256"
+                """.AsSpan(), ref idx, out byte _), Is.False);
+            Assert.That(idx, Is.EqualTo(0));
+        }
+
+        [Test]
+        public void TryParseSpanHelpers_CharSpan_FailureRestoresIndex()
+        {
+            var inputs = new[]
+            {
+                """{"k":"not-a-valid-value"}""",
+                """{"k":"bad\nvalue"}""",
+                """{"k":"unclosed""",
+                """{"k":"bad\xesc"}"""
+            };
+
+            foreach (var json in inputs)
+            {
+                int idx = 5;
+                Assert.That(GenJsonParser.TryParseGuid(json.AsSpan(), ref idx, out Guid g), Is.False, json);
+                Assert.That(g, Is.EqualTo(default(Guid)));
+                Assert.That(idx, Is.EqualTo(5), json);
+
+                idx = 5;
+                Assert.That(GenJsonParser.TryParseGuid(json.AsSpan(), ref idx, out Guid? ng), Is.False, json);
+                Assert.That(ng, Is.Null);
+                Assert.That(idx, Is.EqualTo(5), json);
+
+                idx = 5;
+                Assert.That(GenJsonParser.TryParseDateTime(json.AsSpan(), ref idx, out DateTime dt), Is.False, json);
+                Assert.That(dt, Is.EqualTo(default(DateTime)));
+                Assert.That(idx, Is.EqualTo(5), json);
+
+                idx = 5;
+                Assert.That(GenJsonParser.TryParseDateTime(json.AsSpan(), ref idx, out DateTime? ndt), Is.False, json);
+                Assert.That(ndt, Is.Null);
+                Assert.That(idx, Is.EqualTo(5), json);
+
+                idx = 5;
+                Assert.That(GenJsonParser.TryParseDateTimeOffset(json.AsSpan(), ref idx, out DateTimeOffset dto), Is.False, json);
+                Assert.That(dto, Is.EqualTo(default(DateTimeOffset)));
+                Assert.That(idx, Is.EqualTo(5), json);
+
+                idx = 5;
+                Assert.That(GenJsonParser.TryParseDateTimeOffset(json.AsSpan(), ref idx, out DateTimeOffset? ndto), Is.False, json);
+                Assert.That(ndto, Is.Null);
+                Assert.That(idx, Is.EqualTo(5), json);
+
+                idx = 5;
+                Assert.That(GenJsonParser.TryParseTimeSpan(json.AsSpan(), ref idx, out TimeSpan ts), Is.False, json);
+                Assert.That(ts, Is.EqualTo(default(TimeSpan)));
+                Assert.That(idx, Is.EqualTo(5), json);
+
+                idx = 5;
+                Assert.That(GenJsonParser.TryParseTimeSpan(json.AsSpan(), ref idx, out TimeSpan? nts), Is.False, json);
+                Assert.That(nts, Is.Null);
+                Assert.That(idx, Is.EqualTo(5), json);
+
+                idx = 5;
+                Assert.That(GenJsonParser.TryParseVersion(json.AsSpan(), ref idx, out Version? v), Is.False, json);
+                Assert.That(v, Is.Null);
+                Assert.That(idx, Is.EqualTo(5), json);
+            }
+
+            // Uri inner failure and escaped inner failure
+            var invalidUris = new[]
+            {
+                """{"k":"http://[::1"}""",
+                """{"k":"http://[::1\n"}""",
+                """{"k":"unclosed""",
+                """{"k":"bad\xesc"}"""
+            };
+
+            foreach (var json in invalidUris)
+            {
+                int idx = 5;
+                Assert.That(GenJsonParser.TryParseUri(json.AsSpan(), ref idx, out Uri? u), Is.False, json);
+                Assert.That(u, Is.Null);
+                Assert.That(idx, Is.EqualTo(5), json);
+            }
+        }
+
+        [Test]
+        public void TryParseNull_CharSpan_RequiresDelimiterOrEof()
+        {
+            foreach (var valid in new[] { "null", "null,", "null}", "null]" })
+            {
+                int idx = 0;
+                Assert.That(GenJsonParser.TryParseNull(valid.AsSpan(), ref idx), Is.True, valid);
+                Assert.That(idx, Is.EqualTo(4), valid);
+            }
+
+            foreach (var invalid in new[] { "nullx", "null1", "null ", "nul" })
+            {
+                int idx = 0;
+                Assert.That(GenJsonParser.TryParseNull(invalid.AsSpan(), ref idx), Is.False, invalid);
+                Assert.That(idx, Is.EqualTo(0), invalid);
+            }
+
+            int nonZero = 5;
+            Assert.That(GenJsonParser.TryParseNull("""{"a":nullx}""".AsSpan(), ref nonZero), Is.False);
+            Assert.That(nonZero, Is.EqualTo(5));
+        }
+
+        [Test]
+        public void TrySkipValue_CharSpan_LiteralBoundsAndValidation()
+        {
+            var validCases = new[]
+            {
+                ("true", 4),
+                ("true,", 4),
+                ("false", 5),
+                ("false}", 5),
+                ("null", 4),
+                ("null]", 4)
+            };
+
+            foreach (var (json, expectedIndex) in validCases)
+            {
+                int idx = 0;
+                Assert.That(GenJsonParser.TrySkipValue(json.AsSpan(), ref idx), Is.True, json);
+                Assert.That(idx, Is.EqualTo(expectedIndex), json);
+            }
+
+            var invalidCases = new[]
+            {
+                "t", "tr", "tru", "txyz", "truE", "truex", "true1",
+                "f", "fa", "fal", "fals", "fxyz", "falsE", "falsey", "false1",
+                "n", "nu", "nul", "nxyz", "nulL", "nullx", "null1"
+            };
+
+            foreach (var json in invalidCases)
+            {
+                int idx = 0;
+                Assert.That(GenJsonParser.TrySkipValue(json.AsSpan(), ref idx), Is.False, json);
+                Assert.That(idx, Is.EqualTo(0), json);
+            }
+        }
+
+        [Test]
+        public void MatchesKey_CharSpan_InvalidEscape_ReturnsFalseAndRestoresIndex()
+        {
+            var cases = new[]
+            {
+                ("""{"a\xb":1}""", "axb"),
+                ("""{"\q":1}""", "q"),
+                ("""{"\a":1}""", "a"),
+                ("""{"\'":1}""", "'")
+            };
+
+            foreach (var (json, expected) in cases)
+            {
+                int idx = 1;
+                Assert.That(GenJsonParser.MatchesKey(json.AsSpan(), ref idx, expected), Is.False, json);
+                Assert.That(idx, Is.EqualTo(1), json);
+            }
         }
     }
 }
