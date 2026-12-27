@@ -425,7 +425,7 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
             if (attr.ConstructorArguments.Length >= 2 && attr.ConstructorArguments[0].Value is ITypeSymbol derivedType && attr.ConstructorArguments[1].Value is object discVal)
             {
                 bool isInt = discVal is int or byte or short or long; // or other integer types
-                string valStr = isInt ? discVal.ToString() : $"\"{discVal}\"";
+                string valStr = discVal.ToString();
                 derivedTypes.Add(new DerivedTypeData(derivedType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), valStr, isInt));
             }
         }
@@ -2507,8 +2507,10 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
                 derivedIdx++;
                 sb.AppendLine("                case " + derived.TypeName + " d" + derivedIdx + ":");
                 var discKey = data.PolymorphicDiscriminatorProp ?? "$type";
-                int overhead = (isUtf8 ? System.Text.Encoding.UTF8.GetByteCount(discKey) : discKey.Length) + 3;
-                overhead += isUtf8 ? System.Text.Encoding.UTF8.GetByteCount(derived.DiscriminatorValue) : derived.DiscriminatorValue.Length; // discriminator value includes quotes if string, so byte count is safe
+                int overhead = GetEscapedKeyLength(discKey, isUtf8, isCount: false);
+                overhead += derived.IsIntDiscriminator
+                    ? derived.DiscriminatorValue.Length
+                    : GetEscapedJsonStringLength(derived.DiscriminatorValue, isUtf8);
                 sb.AppendLine($"                    return d" + derivedIdx + $".{methodName}(useCountOptimization, hasLeadingProperty: true) + " + overhead + ";");
             }
             sb.AppendLine("                default:");
@@ -2555,7 +2557,7 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
             sb.AppendLine("propertyCount++;");
             if (prop.Type is GenJsonDataType.Enumerable en)
             {
-                int countOverhead = (isUtf8 ? System.Text.Encoding.UTF8.GetByteCount(prop.JsonName) : prop.JsonName.Length) + 4; // "$Name":
+                int countOverhead = GetEscapedKeyLength(prop.JsonName, isUtf8, isCount: true); // "$Name":
                 sb.Append(indent);
                 sb.AppendLine("if (useCountOptimization)");
                 sb.Append(indent);
@@ -2604,7 +2606,7 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
             }
             else if (prop.Type is GenJsonDataType.Dictionary)
             {
-                int countOverhead = (isUtf8 ? System.Text.Encoding.UTF8.GetByteCount(prop.JsonName) : prop.JsonName.Length) + 4; // "$Name":
+                int countOverhead = GetEscapedKeyLength(prop.JsonName, isUtf8, isCount: true); // "$Name":
                 sb.Append(indent);
                 sb.AppendLine("if (useCountOptimization)");
                 sb.Append(indent);
@@ -2628,7 +2630,7 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
 
             sb.Append(indent);
             sb.Append("size += ");
-            sb.Append((isUtf8 ? System.Text.Encoding.UTF8.GetByteCount(prop.JsonName) : prop.JsonName.Length) + 3); // "Key":
+            sb.Append(GetEscapedKeyLength(prop.JsonName, isUtf8, isCount: false)); // "Key":
             sb.AppendLine(";");
 
             GenerateSizeValue(sb, prop.Type, $"this.{prop.Name}", indent, 0, isUtf8);
@@ -2696,7 +2698,7 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
                 sb.AppendLine("                {");
                 sb.AppendLine(isUtf8 ? "                    span[index++] = (byte)'{';" : "                    span[index++] = '{';");
                 var discKey = data.PolymorphicDiscriminatorProp ?? "$type";
-                sb.AppendLine("                    global::GenJson.GenJsonWriter.WriteString(span, ref index, \"" + discKey + "\");");
+                sb.AppendLine($"                    global::GenJson.GenJsonWriter.WriteString(span, ref index, \"{EscapeCSharpStringLiteral(discKey)}\");");
                 sb.AppendLine(isUtf8 ? "                    span[index++] = (byte)':';" : "                    span[index++] = ':';");
                 if (derived.IsIntDiscriminator)
                 {
@@ -2705,7 +2707,7 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
                 }
                 else
                 {
-                    sb.AppendLine("                    global::GenJson.GenJsonWriter.WriteString(span, ref index, " + derived.DiscriminatorValue + ");");
+                    sb.AppendLine($"                    global::GenJson.GenJsonWriter.WriteString(span, ref index, \"{EscapeCSharpStringLiteral(derived.DiscriminatorValue)}\");");
                 }
                 sb.AppendLine("                    d" + derivedIdx + $".{methodContent}(span, ref index, useCountOptimization, hasLeadingProperty: true);");
                 sb.AppendLine(isUtf8 ? "                    span[index++] = (byte)'}';" : "                    span[index++] = '}';");
@@ -2779,26 +2781,34 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
         
         foreach (char c in propName)
         {
-            if (c == '"') { sb.Append("\\\\\\\""); length += 2; }
-            else if (c == '\\') { sb.Append("\\\\\\\\"); length += 2; }
-            else if (c == '\b') { sb.Append("\\\\b"); length += 2; }
-            else if (c == '\f') { sb.Append("\\\\f"); length += 2; }
-            else if (c == '\n') { sb.Append("\\\\n"); length += 2; }
-            else if (c == '\r') { sb.Append("\\\\r"); length += 2; }
-            else if (c == '\t') { sb.Append("\\\\t"); length += 2; }
-            else if (c == char.MaxValue) { sb.Append("\\\\uffff"); length += 6; }
-            else if (c < ' ')
+            switch (c)
             {
-                sb.Append("\\\\u00");
-                int val = c;
-                sb.Append(GetHexChar(val >> 4));
-                sb.Append(GetHexChar(val & 0xF));
-                length += 6;
-            }
-            else
-            {
-                sb.Append(c);
-                length += 1;
+                case '"': sb.Append("\\\\\\\""); length += 2; break;
+                case '\\': sb.Append("\\\\\\\\"); length += 2; break;
+                case '\b': sb.Append("\\\\b"); length += 2; break;
+                case '\f': sb.Append("\\\\f"); length += 2; break;
+                case '\n': sb.Append("\\\\n"); length += 2; break;
+                case '\r': sb.Append("\\\\r"); length += 2; break;
+                case '\t': sb.Append("\\\\t"); length += 2; break;
+                case char.MaxValue: sb.Append("\\\\uffff"); length += 6; break;
+                case '\u0085': sb.Append("\\u0085"); length += 1; break;
+                case '\u2028': sb.Append("\\u2028"); length += 1; break;
+                case '\u2029': sb.Append("\\u2029"); length += 1; break;
+                default:
+                    if (c < ' ')
+                    {
+                        sb.Append("\\\\u00");
+                        int val = c;
+                        sb.Append(GetHexChar(val >> 4));
+                        sb.Append(GetHexChar(val & 0xF));
+                        length += 6;
+                    }
+                    else
+                    {
+                        sb.Append(c);
+                        length += 1;
+                    }
+                    break;
             }
         }
         sb.Append("\\\":");
@@ -2816,30 +2826,99 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
         
         foreach (char c in propName)
         {
-            if (c == '"') sb.Append("\\\"");
-            else if (c == '\\') sb.Append("\\\\");
-            else if (c == '\b') sb.Append("\\b");
-            else if (c == '\f') sb.Append("\\f");
-            else if (c == '\n') sb.Append("\\n");
-            else if (c == '\r') sb.Append("\\r");
-            else if (c == '\t') sb.Append("\\t");
-            else if (c == char.MaxValue) sb.Append("\\uffff");
-            else if (c < ' ')
+            switch (c)
             {
-                sb.Append("\\u");
-                sb.Append("00");
-                int val = c;
-                sb.Append(GetHexChar(val >> 4));
-                sb.Append(GetHexChar(val & 0xF));
-            }
-            else
-            {
-                sb.Append(c);
+                case '"': sb.Append("\\\""); break;
+                case '\\': sb.Append("\\\\"); break;
+                case '\b': sb.Append("\\b"); break;
+                case '\f': sb.Append("\\f"); break;
+                case '\n': sb.Append("\\n"); break;
+                case '\r': sb.Append("\\r"); break;
+                case '\t': sb.Append("\\t"); break;
+                case char.MaxValue: sb.Append("\\uffff"); break;
+                default:
+                    if (c < ' ')
+                    {
+                        sb.Append("\\u00");
+                        int val = c;
+                        sb.Append(GetHexChar(val >> 4));
+                        sb.Append(GetHexChar(val & 0xF));
+                    }
+                    else
+                    {
+                        sb.Append(c);
+                    }
+                    break;
             }
         }
         sb.Append("\":");
         
         return System.Text.Encoding.UTF8.GetBytes(sb.ToString());
+    }
+
+    private static int GetEscapedKeyLength(string propName, bool isUtf8, bool isCount)
+    {
+        return isUtf8
+            ? EncodeKeyToUtf8Bytes(propName, leadingComma: false, isCount: isCount).Length
+            : EncodeKeyToUtf16(propName, isCount).actualLength;
+    }
+
+    private static int GetEscapedJsonStringLength(string value, bool isUtf8)
+    {
+        // Same as escaped key length without the trailing ':'
+        return GetEscapedKeyLength(value, isUtf8, isCount: false) - 1;
+    }
+
+    private static string EscapeCSharpStringLiteral(string value)
+    {
+        bool needsEscape = false;
+        foreach (char c in value)
+        {
+            if (c is '"' or '\\' or < ' ' or '\u0085' or '\u2028' or '\u2029')
+            {
+                needsEscape = true;
+                break;
+            }
+        }
+
+        if (!needsEscape)
+            return value;
+
+        var sb = new StringBuilder(value.Length + 8);
+        foreach (char c in value)
+        {
+            switch (c)
+            {
+                case '"': sb.Append("\\\""); break;
+                case '\\': sb.Append("\\\\"); break;
+                case '\0': sb.Append("\\0"); break;
+                case '\a': sb.Append("\\a"); break;
+                case '\b': sb.Append("\\b"); break;
+                case '\f': sb.Append("\\f"); break;
+                case '\n': sb.Append("\\n"); break;
+                case '\r': sb.Append("\\r"); break;
+                case '\t': sb.Append("\\t"); break;
+                case '\v': sb.Append("\\v"); break;
+                case '\u0085': sb.Append("\\u0085"); break;
+                case '\u2028': sb.Append("\\u2028"); break;
+                case '\u2029': sb.Append("\\u2029"); break;
+                default:
+                    if (c < ' ')
+                    {
+                        sb.Append("\\u00");
+                        int val = c;
+                        sb.Append(GetHexChar(val >> 4));
+                        sb.Append(GetHexChar(val & 0xF));
+                    }
+                    else
+                    {
+                        sb.Append(c);
+                    }
+                    break;
+            }
+        }
+
+        return sb.ToString();
     }
 
     private static char GetHexChar(int n) => (char)(n < 10 ? n + '0' : n - 10 + 'a');
@@ -3125,7 +3204,7 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
             // Let's stick to the previous logic which seemed to try to find property.
 
             sb.Append(indent);
-            sb.Append($"if (global::GenJson.GenJsonParser.TryFindProperty(json, index - 1, \"{discName}\", out var valIndex))");
+            sb.Append($"if (global::GenJson.GenJsonParser.TryFindProperty(json, index - 1, \"{EscapeCSharpStringLiteral(discName)}\", out var valIndex))");
             sb.AppendLine();
             sb.Append(indent);
             sb.AppendLine("{");
@@ -3147,9 +3226,8 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
 
             foreach (var derived in data.DerivedTypes.Value.Where(d => !d.IsIntDiscriminator))
             {
-                var rawVal = derived.DiscriminatorValue.Trim('"');
                 sb.Append(indent);
-                sb.Append($"            if (global::GenJson.GenJsonParser.MatchesKey(json, ref tempIndex, \"{rawVal}\"))");
+                sb.Append($"            if (global::GenJson.GenJsonParser.MatchesKey(json, ref tempIndex, \"{EscapeCSharpStringLiteral(derived.DiscriminatorValue)}\"))");
                 sb.AppendLine();
                 sb.Append(indent);
                 sb.AppendLine("            {");
@@ -3278,15 +3356,15 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
                 sb.Append("    if (useCountOptimization && ");
                 if (isUtf8)
                 {
-                    sb.Append("global::GenJson.GenJsonParser.MatchesKey(json, ref index, \"$");
-                    sb.Append(prop.JsonName);
+                    sb.Append("global::GenJson.GenJsonParser.MatchesKey(json, ref index, \"");
+                    sb.Append(EscapeCSharpStringLiteral("$" + prop.JsonName));
                     sb.Append($"\", _Utf8_count_{prop.Name}");
                     sb.AppendLine("))");
                 }
                 else
                 {
-                    sb.Append("global::GenJson.GenJsonParser.MatchesKey(json, ref index, \"$");
-                    sb.Append(prop.JsonName);
+                    sb.Append("global::GenJson.GenJsonParser.MatchesKey(json, ref index, \"");
+                    sb.Append(EscapeCSharpStringLiteral("$" + prop.JsonName));
                     sb.AppendLine("\"))");
                 }
                 sb.Append(indent);
@@ -3319,14 +3397,14 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
             if (isUtf8)
             {
                 sb.Append("global::GenJson.GenJsonParser.MatchesKey(json, ref index, \"");
-                sb.Append(prop.JsonName);
+                sb.Append(EscapeCSharpStringLiteral(prop.JsonName));
                 sb.Append($"\", _Utf8{prop.Name}");
                 sb.AppendLine("))");
             }
             else
             {
                 sb.Append("global::GenJson.GenJsonParser.MatchesKey(json, ref index, \"");
-                sb.Append(prop.JsonName);
+                sb.Append(EscapeCSharpStringLiteral(prop.JsonName));
                 sb.AppendLine("\"))");
             }
             sb.Append(indent);
@@ -3379,13 +3457,13 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
             if (isUtf8)
             {
                 sb.Append("global::GenJson.GenJsonParser.MatchesKey(json, ref index, \"");
-                sb.Append(data.PolymorphicDiscriminatorProp);
+                sb.Append(EscapeCSharpStringLiteral(data.PolymorphicDiscriminatorProp));
                 sb.AppendLine("\", _Utf8_type))");
             }
             else
             {
                 sb.Append("global::GenJson.GenJsonParser.MatchesKey(json, ref index, \"");
-                sb.Append(data.PolymorphicDiscriminatorProp);
+                sb.Append(EscapeCSharpStringLiteral(data.PolymorphicDiscriminatorProp));
                 sb.AppendLine("\"))");
             }
             sb.Append(indent);

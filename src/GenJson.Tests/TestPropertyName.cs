@@ -179,6 +179,53 @@ namespace GenJson.Tests
             Assert.That(deserialized.OriginalName, Is.EqualTo(42));
             Assert.That(deserialized.OtherProperty, Is.EqualTo("foo"));
         }
+
+        [Test]
+        public void TestEscapedPropertyNames()
+        {
+            var value = new EscapedPropertyNamesClass
+            {
+                Quoted = 42,
+                ControlChars = "hello",
+                LineTerminator = 7,
+                Items = new System.Collections.Generic.List<int> { 1, 2, 3 },
+                Map = new System.Collections.Generic.Dictionary<string, int> { { "k", 9 } },
+                UnicodeKey = "é"
+            };
+
+            foreach (bool useCountOpt in new[] { false, true })
+            {
+                var json = value.ToJson(useCountOpt);
+                Assert.That(value.CalculateJsonSize(useCountOpt), Is.EqualTo(json.Length), $"UTF-16 size mismatch (useCountOptimization={useCountOpt})");
+
+                var expected = useCountOpt
+                    ? """{"a\"b\\c":42,"ctrl\b\f\n\r\t\u0001\u0000\uffff":"hello","line""" + "\u2028" + """sep":7,"$list\"\\\n":3,"list\"\\\n":[1,2,3],"$dict\"\\\t":1,"dict\"\\\t":{"k":9},"ké\"":"é"}"""
+                    : """{"a\"b\\c":42,"ctrl\b\f\n\r\t\u0001\u0000\uffff":"hello","line""" + "\u2028" + """sep":7,"list\"\\\n":[1,2,3],"dict\"\\\t":{"k":9},"ké\"":"é"}""";
+                Assert.That(json, Is.EqualTo(expected));
+
+                var parsed = EscapedPropertyNamesClass.FromJson(json, useCountOpt)!;
+                Assert.That(parsed, Is.Not.Null);
+                Assert.That(parsed.Quoted, Is.EqualTo(42));
+                Assert.That(parsed.ControlChars, Is.EqualTo("hello"));
+                Assert.That(parsed.LineTerminator, Is.EqualTo(7));
+                Assert.That(parsed.Items, Is.EqualTo(new[] { 1, 2, 3 }));
+                Assert.That(parsed.Map["k"], Is.EqualTo(9));
+                Assert.That(parsed.UnicodeKey, Is.EqualTo("é"));
+
+                var utf8 = value.ToJsonUtf8(useCountOpt);
+                Assert.That(value.CalculateJsonSizeUtf8(useCountOpt), Is.EqualTo(utf8.Length), $"UTF-8 size mismatch (useCountOptimization={useCountOpt})");
+                Assert.That(utf8, Is.EqualTo(System.Text.Encoding.UTF8.GetBytes(expected)));
+
+                var parsedUtf8 = EscapedPropertyNamesClass.FromJsonUtf8(utf8, useCountOpt)!;
+                Assert.That(parsedUtf8, Is.Not.Null);
+                Assert.That(parsedUtf8.Quoted, Is.EqualTo(42));
+                Assert.That(parsedUtf8.ControlChars, Is.EqualTo("hello"));
+                Assert.That(parsedUtf8.LineTerminator, Is.EqualTo(7));
+                Assert.That(parsedUtf8.Items, Is.EqualTo(new[] { 1, 2, 3 }));
+                Assert.That(parsedUtf8.Map["k"], Is.EqualTo(9));
+                Assert.That(parsedUtf8.UnicodeKey, Is.EqualTo("é"));
+            }
+        }
     }
 
     [GenJson]
@@ -243,5 +290,27 @@ namespace GenJson.Tests
     {
         public int OriginalName { get; set; }
         public string OtherProperty { get; set; } = "";
+    }
+
+    [GenJson]
+    partial class EscapedPropertyNamesClass
+    {
+        [GenJsonPropertyName("a\"b\\c")]
+        public int Quoted { get; set; }
+
+        [GenJsonPropertyName("ctrl\b\f\n\r\t\u0001\0\uffff")]
+        public string ControlChars { get; set; } = "";
+
+        [GenJsonPropertyName("line\u2028sep")]
+        public int LineTerminator { get; set; }
+
+        [GenJsonPropertyName("list\"\\\n")]
+        public System.Collections.Generic.List<int> Items { get; set; } = new();
+
+        [GenJsonPropertyName("dict\"\\\t")]
+        public System.Collections.Generic.Dictionary<string, int> Map { get; set; } = new();
+
+        [GenJsonPropertyName("ké\"")]
+        public string UnicodeKey { get; set; } = "";
     }
 }
