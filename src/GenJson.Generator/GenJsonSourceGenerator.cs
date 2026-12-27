@@ -576,16 +576,9 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
 
             var asString = propertyHasAsText || (!propertyHasAsNumber && typeHasAsText);
             var underlyingType = enumType.EnumUnderlyingType?.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) ?? "int";
-            var members = new List<string>();
-            foreach (var member in enumType.GetMembers())
-            {
-                if (member is IFieldSymbol { ConstantValue: not null })
-                {
-                    members.Add(member.Name);
-                }
-            }
+            var (members, distinctMembers) = GetEnumMembers(enumType);
             var isFlags = enumType.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "System.FlagsAttribute");
-            return new GenJsonDataType.Enum(type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), asString, underlyingType, fallbackValue, new EquatableList<string>(members), isFlags);
+            return new GenJsonDataType.Enum(type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), asString, underlyingType, fallbackValue, members, distinctMembers, isFlags);
         }
 
         if (type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T &&
@@ -1320,10 +1313,18 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
                     sb.Append(loopIndent);
                     sb.AppendLine("}");
 
+                    bool keyAlwaysInvalid = d.KeyType is GenJsonDataType.Enum emptyEnumKey
+                        && !emptyEnumKey.AsString
+                        && !emptyEnumKey.IsFlags
+                        && emptyEnumKey.DistinctMembers.Value.Count == 0;
+
                     string keyVar = $"key{depth}";
-                    sb.Append(loopIndent);
-                    sb.Append($"{d.KeyTypeName} {keyVar} = default!;");
-                    sb.AppendLine();
+                    if (!keyAlwaysInvalid)
+                    {
+                        sb.Append(loopIndent);
+                        sb.Append($"{d.KeyTypeName} {keyVar} = default!;");
+                        sb.AppendLine();
+                    }
 
                     if (d.KeyType is GenJsonDataType.CustomConverter customKeyConverter)
                     {
@@ -1425,24 +1426,47 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
                             }
                             else
                             {
-                                sb.Append(loopIndent);
-                                sb.AppendLine($"{enumKeyType.UnderlyingType} dictEnumVal{depth};");
-                                sb.Append(loopIndent);
-                                if (isUtf8)
+                                if (keyAlwaysInvalid)
                                 {
-                                    sb.AppendLine($"if (!global::System.Buffers.Text.Utf8Parser.TryParse({keyStrVar}, out dictEnumVal{depth}, out _)) {skipInvalidDictionaryEnumKey}");
+                                    sb.Append(loopIndent);
+                                    sb.AppendLine(skipInvalidDictionaryEnumKey);
                                 }
                                 else
                                 {
-                                    sb.AppendLine($"if (!{enumKeyType.UnderlyingType}.TryParse({keyStrVar}, out dictEnumVal{depth})) {skipInvalidDictionaryEnumKey}");
+                                    sb.Append(loopIndent);
+                                    sb.AppendLine($"{enumKeyType.UnderlyingType} dictEnumVal{depth};");
+                                    sb.Append(loopIndent);
+                                    if (isUtf8)
+                                    {
+                                        sb.AppendLine($"if (!global::System.Buffers.Text.Utf8Parser.TryParse({keyStrVar}, out dictEnumVal{depth}, out _)) {skipInvalidDictionaryEnumKey}");
+                                    }
+                                    else
+                                    {
+                                        sb.AppendLine($"if (!{enumKeyType.UnderlyingType}.TryParse({keyStrVar}, out dictEnumVal{depth})) {skipInvalidDictionaryEnumKey}");
+                                    }
+                                    if (!enumKeyType.IsFlags)
+                                    {
+                                        sb.Append(loopIndent);
+                                        sb.AppendLine($"switch (({enumKeyType.TypeName})dictEnumVal{depth})");
+                                        sb.Append(loopIndent);
+                                        sb.AppendLine("{");
+                                        foreach (var member in enumKeyType.DistinctMembers.Value)
+                                        {
+                                            sb.Append(loopIndent);
+                                            sb.AppendLine($"    case {enumKeyType.TypeName}.{member}:");
+                                        }
+                                        sb.Append(loopIndent);
+                                        sb.AppendLine("        break;");
+                                        sb.Append(loopIndent);
+                                        sb.AppendLine("    default:");
+                                        sb.Append(loopIndent);
+                                        sb.AppendLine($"        {skipInvalidDictionaryEnumKey}");
+                                        sb.Append(loopIndent);
+                                        sb.AppendLine("}");
+                                    }
+                                    sb.Append(loopIndent);
+                                    sb.AppendLine($"{keyVar} = ({enumKeyType.TypeName})dictEnumVal{depth};");
                                 }
-                                if (!enumKeyType.IsFlags)
-                                {
-                    sb.Append(loopIndent);
-                                sb.AppendLine($"if (!System.Enum.IsDefined(typeof({enumKeyType.TypeName}), ({enumKeyType.TypeName})dictEnumVal{depth})) {skipInvalidDictionaryEnumKey}");
-                                }
-                                sb.Append(loopIndent);
-                                sb.AppendLine($"{keyVar} = ({enumKeyType.TypeName})dictEnumVal{depth};");
                             }
                         }
                         else
@@ -1520,49 +1544,52 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
                         }
                     }
 
-                    string valVar = $"val{depth}";
-                    sb.Append(loopIndent);
-                    sb.Append($"{d.ValueTypeName}");
-                    if (!d.IsValueValueType && !d.ValueTypeName.EndsWith("?")) sb.Append("?");
-                    sb.AppendLine($" {valVar} = default;");
-
-                    if (!d.IsValueValueType && d.ValueType is not GenJsonDataType.Nullable)
+                    if (!keyAlwaysInvalid)
                     {
+                        string valVar = $"val{depth}";
                         sb.Append(loopIndent);
-                        sb.AppendLine($"if (global::GenJson.GenJsonParser.TryParseNull(json, ref index))");
+                        sb.Append($"{d.ValueTypeName}");
+                        if (!d.IsValueValueType && !d.ValueTypeName.EndsWith("?")) sb.Append("?");
+                        sb.AppendLine($" {valVar} = default;");
+
+                        if (!d.IsValueValueType && d.ValueType is not GenJsonDataType.Nullable)
+                        {
+                            sb.Append(loopIndent);
+                            sb.AppendLine($"if (global::GenJson.GenJsonParser.TryParseNull(json, ref index))");
+                            sb.Append(loopIndent);
+                            sb.AppendLine("{");
+                            sb.Append(loopIndent);
+                            sb.AppendLine($"    {valVar} = default;");
+                            sb.Append(loopIndent);
+                            sb.AppendLine("}");
+                            sb.Append(loopIndent);
+                            sb.AppendLine("else");
+                            sb.Append(loopIndent);
+                            sb.AppendLine("{");
+                            GenerateParseValue(sb, d.ValueType, valVar, loopIndent + "    ", depth + 1, isUtf8, null);
+                            sb.Append(loopIndent);
+                            sb.AppendLine("}");
+                        }
+                        else
+                        {
+                            GenerateParseValue(sb, d.ValueType, valVar, loopIndent, depth + 1, isUtf8, null);
+                        }
+
+                        sb.Append(loopIndent);
+                        sb.Append($"{dictVar}.Add({keyVar}, {valVar}");
+                        if (!d.IsValueValueType) sb.Append("!");
+                        sb.AppendLine(");");
+
+                        sb.Append(loopIndent);
+                        sb.Append($"if (index < json.Length && json[index] == {(isUtf8 ? "(byte)','" : "','")})");
+                        sb.AppendLine();
                         sb.Append(loopIndent);
                         sb.AppendLine("{");
-                        sb.Append(loopIndent);
-                        sb.AppendLine($"    {valVar} = default;");
-                        sb.Append(loopIndent);
-                        sb.AppendLine("}");
-                        sb.Append(loopIndent);
-                        sb.AppendLine("else");
-                        sb.Append(loopIndent);
-                        sb.AppendLine("{");
-                        GenerateParseValue(sb, d.ValueType, valVar, loopIndent + "    ", depth + 1, isUtf8, null);
+                        sb.Append(loopIndent + "    ");
+                        sb.AppendLine("index++;");
                         sb.Append(loopIndent);
                         sb.AppendLine("}");
                     }
-                    else
-                    {
-                        GenerateParseValue(sb, d.ValueType, valVar, loopIndent, depth + 1, isUtf8, null);
-                    }
-
-                    sb.Append(loopIndent);
-                    sb.Append($"{dictVar}.Add({keyVar}, {valVar}");
-                    if (!d.IsValueValueType) sb.Append("!");
-                    sb.AppendLine(");");
-
-                    sb.Append(loopIndent);
-                    sb.Append($"if (index < json.Length && json[index] == {(isUtf8 ? "(byte)','" : "','")})");
-                    sb.AppendLine();
-                    sb.Append(loopIndent);
-                    sb.AppendLine("{");
-                    sb.Append(loopIndent + "    ");
-                    sb.AppendLine("index++;");
-                    sb.Append(loopIndent);
-                    sb.AppendLine("}");
 
                     sb.Append(scopedIndent);
                     sb.AppendLine("}");
@@ -3757,17 +3784,12 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
                 sb.Append(en.TypeName);
                 sb.AppendLine($")enumVal_{safeTarget};");
             }
-            else
+            else if (en.DistinctMembers.Value.Count == 0)
             {
-                sb.Append(indent);
-                sb.Append($"    if (!System.Enum.IsDefined(typeof({en.TypeName}), ({en.TypeName})enumVal_{safeTarget}))");
-                sb.AppendLine();
-                sb.Append(indent);
-                sb.AppendLine("    {");
                 if (en.FallbackValue != null)
                 {
                     sb.Append(indent);
-                    sb.Append("        ");
+                    sb.Append("    ");
                     sb.Append(targetVar);
                     sb.Append(" = ");
                     sb.Append(en.FallbackValue);
@@ -3776,20 +3798,46 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
                 else
                 {
                     sb.Append(indent);
-                    sb.Append($" return null;"); sb.AppendLine();
+                    sb.AppendLine("    return null;");
                 }
+            }
+            else
+            {
                 sb.Append(indent);
-                sb.AppendLine("    }");
-                sb.Append(indent);
-                sb.AppendLine("    else");
+                sb.AppendLine($"    switch (({en.TypeName})enumVal_{safeTarget})");
                 sb.Append(indent);
                 sb.AppendLine("    {");
+                foreach (var member in en.DistinctMembers.Value)
+                {
+                    sb.Append(indent);
+                    sb.AppendLine($"        case {en.TypeName}.{member}:");
+                }
                 sb.Append(indent);
-                sb.Append("        ");
+                sb.Append("            ");
                 sb.Append(targetVar);
                 sb.Append(" = (");
                 sb.Append(en.TypeName);
                 sb.AppendLine($")enumVal_{safeTarget};");
+                sb.Append(indent);
+                sb.AppendLine("            break;");
+                sb.Append(indent);
+                sb.AppendLine("        default:");
+                if (en.FallbackValue != null)
+                {
+                    sb.Append(indent);
+                    sb.Append("            ");
+                    sb.Append(targetVar);
+                    sb.Append(" = ");
+                    sb.Append(en.FallbackValue);
+                    sb.AppendLine(";");
+                    sb.Append(indent);
+                    sb.AppendLine("            break;");
+                }
+                else
+                {
+                    sb.Append(indent);
+                    sb.AppendLine("            return null;");
+                }
                 sb.Append(indent);
                 sb.AppendLine("    }");
             }
@@ -3866,6 +3914,25 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
         return false;
     }
 
+    private static (EquatableList<string> Members, EquatableList<string> DistinctMembers) GetEnumMembers(INamedTypeSymbol enumType)
+    {
+        var members = new List<string>();
+        var distinctMembers = new List<string>();
+        var seenValues = new HashSet<object>();
+        foreach (var member in enumType.GetMembers())
+        {
+            if (member is IFieldSymbol { ConstantValue: { } constantValue } field)
+            {
+                members.Add(field.Name);
+                if (seenValues.Add(constantValue))
+                {
+                    distinctMembers.Add(field.Name);
+                }
+            }
+        }
+        return (new EquatableList<string>(members), new EquatableList<string>(distinctMembers));
+    }
+
     private static GenJsonDataType GetRootGenJsonDataType(
         ITypeSymbol type, 
         Compilation compilation,
@@ -3908,16 +3975,9 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
             }
 
             var underlyingType = enumType.EnumUnderlyingType?.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) ?? "int";
-            var members = new List<string>();
-            foreach (var member in enumType.GetMembers())
-            {
-                if (member is IFieldSymbol { ConstantValue: not null })
-                {
-                    members.Add(member.Name);
-                }
-            }
+            var (members, distinctMembers) = GetEnumMembers(enumType);
             var isFlags = enumType.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "System.FlagsAttribute");
-            return new GenJsonDataType.Enum(type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), typeHasAsText, underlyingType, fallbackValue, new EquatableList<string>(members), isFlags);
+            return new GenJsonDataType.Enum(type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), typeHasAsText, underlyingType, fallbackValue, members, distinctMembers, isFlags);
         }
 
         if (type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T &&
