@@ -751,6 +751,11 @@ namespace GenJson
         public static bool TryParseDouble(ReadOnlySpan<char> json, ref int index, out double result)
         {
             var start = index;
+            if (index < json.Length && json[index] == '+')
+            {
+                result = default;
+                return false;
+            }
             if (index < json.Length && json[index] == '-') index++;
             while (index < json.Length && (char.IsDigit(json[index]) || json[index] == '.' || json[index] == 'e' || json[index] == 'E' || json[index] == '+' || json[index] == '-')) index++;
             if (index > start)
@@ -764,7 +769,7 @@ namespace GenJson
             {
                 var valueStart = index + 1;
                 var curr = valueStart;
-                if (curr < json.Length && json[curr] == '-') curr++;
+                if (curr < json.Length && (json[curr] == '-' || json[curr] == '+')) curr++;
                 bool isNamed = false;
                 if (curr < json.Length && (json[curr] == 'I' || json[curr] == 'N'))
                 {
@@ -814,6 +819,11 @@ namespace GenJson
         public static bool TryParseFloat(ReadOnlySpan<char> json, ref int index, out float result)
         {
             var start = index;
+            if (index < json.Length && json[index] == '+')
+            {
+                result = default;
+                return false;
+            }
             if (index < json.Length && json[index] == '-') index++;
             while (index < json.Length && (char.IsDigit(json[index]) || json[index] == '.' || json[index] == 'e' || json[index] == 'E' || json[index] == '+' || json[index] == '-')) index++;
             if (index > start)
@@ -827,7 +837,7 @@ namespace GenJson
             {
                 var valueStart = index + 1;
                 var curr = valueStart;
-                if (curr < json.Length && json[curr] == '-') curr++;
+                if (curr < json.Length && (json[curr] == '-' || json[curr] == '+')) curr++;
                 bool isNamed = false;
                 if (curr < json.Length && (json[curr] == 'I' || json[curr] == 'N'))
                 {
@@ -1855,6 +1865,11 @@ namespace GenJson
 
         public static bool TryParseDouble(ReadOnlySpan<byte> json, ref int index, out double result)
         {
+            if (index < json.Length && json[index] == (byte)'+')
+            {
+                result = default;
+                return false;
+            }
             if (Utf8Parser.TryParse(json.Slice(index), out result, out var bytesConsumed))
             {
                 index += bytesConsumed;
@@ -1865,7 +1880,7 @@ namespace GenJson
             {
                 var valueStart = index + 1;
                 var curr = valueStart;
-                if (curr < json.Length && json[curr] == (byte)'-') curr++;
+                if (curr < json.Length && (json[curr] == (byte)'-' || json[curr] == (byte)'+')) curr++;
 
                 bool isNamed = false;
                 if (curr < json.Length && (json[curr] == (byte)'I' || json[curr] == (byte)'N'))
@@ -1919,6 +1934,11 @@ namespace GenJson
 
         public static bool TryParseFloat(ReadOnlySpan<byte> json, ref int index, out float result)
         {
+            if (index < json.Length && json[index] == (byte)'+')
+            {
+                result = default;
+                return false;
+            }
             if (Utf8Parser.TryParse(json.Slice(index), out result, out var bytesConsumed))
             {
                 index += bytesConsumed;
@@ -1929,7 +1949,7 @@ namespace GenJson
             {
                 var valueStart = index + 1;
                 var curr = valueStart;
-                if (curr < json.Length && json[curr] == (byte)'-') curr++;
+                if (curr < json.Length && (json[curr] == (byte)'-' || json[curr] == (byte)'+')) curr++;
 
                 bool isNamed = false;
                 if (curr < json.Length && (json[curr] == (byte)'I' || json[curr] == (byte)'N'))
