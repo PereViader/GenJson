@@ -1670,7 +1670,30 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
                     sb.Append(loopIndent);
                     sb.AppendLine($"{countVar}++;");
 
-                    GenerateSizeValue(sb, enumerable.ElementType, itemVar, loopIndent, depth + 1, isUtf8);
+                    if (!enumerable.IsElementValueType && enumerable.ElementType is not GenJsonDataType.Nullable)
+                    {
+                        sb.Append(loopIndent);
+                        sb.Append("if (");
+                        sb.Append(itemVar);
+                        sb.AppendLine(" is null)");
+                        sb.Append(loopIndent);
+                        sb.AppendLine("{");
+                        sb.Append(loopIndent);
+                        sb.AppendLine("    size += 4;");
+                        sb.Append(loopIndent);
+                        sb.AppendLine("}");
+                        sb.Append(loopIndent);
+                        sb.AppendLine("else");
+                        sb.Append(loopIndent);
+                        sb.AppendLine("{");
+                        GenerateSizeValue(sb, enumerable.ElementType, itemVar, loopIndent + "    ", depth + 1, isUtf8);
+                        sb.Append(loopIndent);
+                        sb.AppendLine("}");
+                    }
+                    else
+                    {
+                        GenerateSizeValue(sb, enumerable.ElementType, itemVar, loopIndent, depth + 1, isUtf8);
+                    }
 
                     sb.Append(arrayIndent);
                     sb.AppendLine("}"); // end foreach
@@ -1717,7 +1740,30 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
                     GenerateSizeValue(sb, dictionary.KeyType, $"{kvpVar}.Key", loopIndent, depth + 1, isUtf8, true);
 
                     // Value
-                    GenerateSizeValue(sb, dictionary.ValueType, $"{kvpVar}.Value", loopIndent, depth + 1, isUtf8);
+                    if (!dictionary.IsValueValueType && dictionary.ValueType is not GenJsonDataType.Nullable)
+                    {
+                        sb.Append(loopIndent);
+                        sb.Append("if (");
+                        sb.Append(kvpVar);
+                        sb.AppendLine(".Value is null)");
+                        sb.Append(loopIndent);
+                        sb.AppendLine("{");
+                        sb.Append(loopIndent);
+                        sb.AppendLine("    size += 4;");
+                        sb.Append(loopIndent);
+                        sb.AppendLine("}");
+                        sb.Append(loopIndent);
+                        sb.AppendLine("else");
+                        sb.Append(loopIndent);
+                        sb.AppendLine("{");
+                        GenerateSizeValue(sb, dictionary.ValueType, $"{kvpVar}.Value", loopIndent + "    ", depth + 1, isUtf8);
+                        sb.Append(loopIndent);
+                        sb.AppendLine("}");
+                    }
+                    else
+                    {
+                        GenerateSizeValue(sb, dictionary.ValueType, $"{kvpVar}.Value", loopIndent, depth + 1, isUtf8);
+                    }
 
                     sb.Append(dictIndent);
                     sb.AppendLine("}"); // end foreach
@@ -2195,7 +2241,32 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
                     sb.Append(firstItemVar);
                     sb.AppendLine(" = false;");
 
-                    GenerateWriteJsonValue(sb, enumerable.ElementType, itemVar, loopIndent, depth + 1, isUtf8);
+                    if (!enumerable.IsElementValueType && enumerable.ElementType is not GenJsonDataType.Nullable)
+                    {
+                        sb.Append(loopIndent);
+                        sb.Append("if (");
+                        sb.Append(itemVar);
+                        sb.AppendLine(" is null)");
+                        sb.Append(loopIndent);
+                        sb.AppendLine("{");
+                        sb.Append(loopIndent);
+                        sb.AppendLine(isUtf8
+                            ? "    span[index++] = (byte)'n'; span[index++] = (byte)'u'; span[index++] = (byte)'l'; span[index++] = (byte)'l';"
+                            : "    span[index++] = 'n'; span[index++] = 'u'; span[index++] = 'l'; span[index++] = 'l';");
+                        sb.Append(loopIndent);
+                        sb.AppendLine("}");
+                        sb.Append(loopIndent);
+                        sb.AppendLine("else");
+                        sb.Append(loopIndent);
+                        sb.AppendLine("{");
+                        GenerateWriteJsonValue(sb, enumerable.ElementType, itemVar, loopIndent + "    ", depth + 1, isUtf8);
+                        sb.Append(loopIndent);
+                        sb.AppendLine("}");
+                    }
+                    else
+                    {
+                        GenerateWriteJsonValue(sb, enumerable.ElementType, itemVar, loopIndent, depth + 1, isUtf8);
+                    }
 
                     sb.Append(arrayIndent);
                     sb.AppendLine("}"); // end foreach
@@ -2358,7 +2429,32 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
                     sb.AppendLine(isUtf8 ? "span[index++] = (byte)':';" : "span[index++] = ':';");
 
                     // Value
-                    GenerateWriteJsonValue(sb, dictionary.ValueType, $"{kvpVar}.Value", loopIndentDict, depth + 1, isUtf8);
+                    if (!dictionary.IsValueValueType && dictionary.ValueType is not GenJsonDataType.Nullable)
+                    {
+                        sb.Append(loopIndentDict);
+                        sb.Append("if (");
+                        sb.Append(kvpVar);
+                        sb.AppendLine(".Value is null)");
+                        sb.Append(loopIndentDict);
+                        sb.AppendLine("{");
+                        sb.Append(loopIndentDict);
+                        sb.AppendLine(isUtf8
+                            ? "    span[index++] = (byte)'n'; span[index++] = (byte)'u'; span[index++] = (byte)'l'; span[index++] = (byte)'l';"
+                            : "    span[index++] = 'n'; span[index++] = 'u'; span[index++] = 'l'; span[index++] = 'l';");
+                        sb.Append(loopIndentDict);
+                        sb.AppendLine("}");
+                        sb.Append(loopIndentDict);
+                        sb.AppendLine("else");
+                        sb.Append(loopIndentDict);
+                        sb.AppendLine("{");
+                        GenerateWriteJsonValue(sb, dictionary.ValueType, $"{kvpVar}.Value", loopIndentDict + "    ", depth + 1, isUtf8);
+                        sb.Append(loopIndentDict);
+                        sb.AppendLine("}");
+                    }
+                    else
+                    {
+                        GenerateWriteJsonValue(sb, dictionary.ValueType, $"{kvpVar}.Value", loopIndentDict, depth + 1, isUtf8);
+                    }
 
                     sb.Append(dictIndent);
                     sb.AppendLine("}"); // end foreach

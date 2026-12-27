@@ -258,6 +258,22 @@ public class TestStjComparison
         });
     }
 
+    [Test]
+    public void Collections_NullStringElement_MatchesStj()
+    {
+        AssertMatch(new EdgeCollectionClass
+        {
+            StringList = new() { "before", null!, "after" },
+            IntList = new(),
+            NullList = null,
+            EmptyList = new(),
+            IntArray = Array.Empty<int>(),
+            Dict = new(),
+            StringDict = new(),
+            NestedIntList = new(),
+        });
+    }
+
     // ── Nested objects ──────────────────────────────────────────────────────────
 
     [Test]
@@ -603,30 +619,6 @@ public class GenJsonSpecificBehaviorTests
         // Internal consistency: size must match output length
         int genSize = obj.CalculateJsonSize();
         Assert.That(genSize, Is.EqualTo(genJson.Length), "CalculateJsonSize must equal output length");
-    }
-
-    // ── Null elements in List<string> ─────────────────────────────────────────
-    // STJ serializes null elements in List<string?> as JSON null tokens.
-    // GenJson's WriteString throws NullReferenceException on null — this is a known gap.
-
-    [Test]
-    public void Collection_NullStringElement_ThrowsNullRef()
-    {
-        // This test documents that GenJson currently crashes on null string elements.
-        // When this behavior is fixed, this test should be replaced with an AssertMatch.
-        var obj = new EdgeCollectionClass
-        {
-            StringList = new() { "before", null!, "after" },
-            IntList = new(),
-            NullList = null,
-            EmptyList = new(),
-            IntArray = Array.Empty<int>(),
-            Dict = new(),
-            StringDict = new(),
-            NestedIntList = new(),
-        };
-        Assert.Throws<NullReferenceException>(() => obj.ToJson(),
-            "GenJson currently throws when a null string element appears in a List<string>");
     }
 
     // ── NaN and Infinity ───────────────────────────────────────────────────────

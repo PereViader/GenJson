@@ -827,3 +827,17 @@ public partial class UriDictionaryModel
     public Dictionary<Uri, int> UriDict { get; set; } = new();
 }
 
+[GenJson]
+public partial class NullCollectionChild
+{
+    public string Name { get; set; } = "";
+}
+
+[GenJson]
+public partial class NullCollectionElementsModel
+{
+    public List<string?>? Strings { get; set; }
+    public NullCollectionChild?[]? Children { get; set; }
+    public Dictionary<string, NullCollectionChild?>? ChildDict { get; set; }
+    public List<int?>? NullableInts { get; set; }
+}
