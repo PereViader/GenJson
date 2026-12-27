@@ -596,6 +596,100 @@ namespace GenJson.Tests
             Assert.That(index, Is.EqualTo(0));
         }
 
+        [TestCase(""" "a" """, 'a')]
+        [TestCase(""" "\"" """, '"')]
+        [TestCase(""" "\\" """, '\\')]
+        [TestCase(""" "\/" """, '/')]
+        [TestCase(""" "\b" """, '\b')]
+        [TestCase(""" "\f" """, '\f')]
+        [TestCase(""" "\n" """, '\n')]
+        [TestCase(""" "\r" """, '\r')]
+        [TestCase(""" "\t" """, '\t')]
+        [TestCase(""" "\u0000" """, '\0')]
+        [TestCase(""" "\u0041" """, 'A')]
+        [TestCase(""" "\u00e9" """, 'é')]
+        [TestCase(""" "\u00E9" """, 'é')]
+        [TestCase(""" "\u4E2D" """, '中')]
+        [TestCase(""" "é" """, 'é')]
+        [TestCase(""" "中" """, '中')]
+        public void TryParseChar_ValidCharsAndEscapes_Succeeds(string paddedJson, char expected)
+        {
+            var json = paddedJson.Trim();
+            int index = 0;
+            Assert.That(GenJsonParser.TryParseChar(json, ref index, out char c), Is.True);
+            Assert.That(c, Is.EqualTo(expected));
+            Assert.That(index, Is.EqualTo(json.Length));
+
+            index = 1;
+            Assert.That(GenJsonParser.TryParseChar(paddedJson, ref index, out char? nc), Is.True);
+            Assert.That(nc, Is.EqualTo(expected));
+            Assert.That(index, Is.EqualTo(1 + json.Length));
+        }
+
+        [TestCase(""" "" """)]
+        [TestCase(""" "ab" """)]
+        [TestCase(""" "aé" """)]
+        [TestCase(""" "éa" """)]
+        [TestCase(""" "\na" """)]
+        [TestCase(""" "\u0041a" """)]
+        [TestCase(""" "\u0041\u0042" """)]
+        [TestCase(""" "😀" """)]
+        [TestCase(""" "\uD83D\uDE00" """)]
+        [TestCase(""" "\x" """)]
+        [TestCase(""" "\u00ZZ" """)]
+        [TestCase(""" "unterminated """)]
+        public void TryParseChar_InvalidInputs_ReturnsFalseAndRestoresIndexAndResult(string paddedJson)
+        {
+            const int startIndex = 1;
+
+            int index = startIndex;
+            char c = 'Z';
+            Assert.That(GenJsonParser.TryParseChar(paddedJson, ref index, out c), Is.False);
+            Assert.That(c, Is.EqualTo(default(char)));
+            Assert.That(index, Is.EqualTo(startIndex));
+
+            index = startIndex;
+            char? nc = 'Z';
+            Assert.That(GenJsonParser.TryParseChar(paddedJson, ref index, out nc), Is.False);
+            Assert.That(nc, Is.Null);
+            Assert.That(index, Is.EqualTo(startIndex));
+        }
+
+        [TestCase(""" "a" """)]
+        [TestCase(""" "\n" """)]
+        [TestCase(""" "\u4E2D" """)]
+        [TestCase(""" "é" """)]
+        [TestCase(""" "中" """)]
+        [TestCase(""" "😀" """)]
+        [TestCase(""" "ab" """)]
+        public void TryParseChar_DoesNotAllocate(string paddedJson)
+        {
+            var json = paddedJson.Trim();
+            ReadOnlySpan<char> span = json.AsSpan();
+
+            for (int i = 0; i < 1000; i++)
+            {
+                int idx = 0;
+                GenJsonParser.TryParseChar(span, ref idx, out char _);
+                idx = 0;
+                GenJsonParser.TryParseChar(span, ref idx, out char? _);
+            }
+
+            long minAlloc = long.MaxValue;
+            for (int retry = 0; retry < 10; retry++)
+            {
+                int idx1 = 0;
+                int idx2 = 0;
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                GenJsonParser.TryParseChar(span, ref idx1, out char _);
+                GenJsonParser.TryParseChar(span, ref idx2, out char? _);
+                long diff = GC.GetAllocatedBytesForCurrentThread() - before;
+                if (diff < minAlloc) minAlloc = diff;
+            }
+
+            Assert.That(minAlloc, Is.EqualTo(0));
+        }
+
         [Test]
         public void TryParseBoolean_TrailingChars_ReturnsFalse()
         {
