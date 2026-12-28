@@ -78,18 +78,26 @@ namespace GenJson.Analyzer
             context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
             context.EnableConcurrentExecution();
 
-            context.RegisterSyntaxNodeAction(AnalyzeTypeDeclaration,
-                SyntaxKind.ClassDeclaration,
-                SyntaxKind.StructDeclaration,
-                SyntaxKind.RecordDeclaration,
-                SyntaxKind.RecordStructDeclaration);
+            context.RegisterCompilationStartAction(compilationContext =>
+            {
+                var lazyRegistry = new Lazy<ConverterRegistry>(
+                    () => BuildRegistry(compilationContext.Compilation),
+                    LazyThreadSafetyMode.ExecutionAndPublication);
+
+                compilationContext.RegisterSyntaxNodeAction(
+                    ctx => AnalyzeTypeDeclaration(ctx, lazyRegistry),
+                    SyntaxKind.ClassDeclaration,
+                    SyntaxKind.StructDeclaration,
+                    SyntaxKind.RecordDeclaration,
+                    SyntaxKind.RecordStructDeclaration);
+            });
 
             context.RegisterSyntaxNodeAction(AnalyzePropertyDeclaration, SyntaxKind.PropertyDeclaration);
             context.RegisterSyntaxNodeAction(AnalyzeFieldDeclaration, SyntaxKind.FieldDeclaration);
             context.RegisterSyntaxNodeAction(AnalyzeParameter, SyntaxKind.Parameter);
         }
 
-        private static void AnalyzeTypeDeclaration(SyntaxNodeAnalysisContext context)
+        private static void AnalyzeTypeDeclaration(SyntaxNodeAnalysisContext context, Lazy<ConverterRegistry> lazyRegistry)
         {
             var typeDecl = (TypeDeclarationSyntax)context.Node;
             var symbol = context.SemanticModel.GetDeclaredSymbol(typeDecl, context.CancellationToken);
@@ -143,7 +151,7 @@ namespace GenJson.Analyzer
 
                 if (serializableAttr.ConstructorArguments.Length == 1 && serializableAttr.ConstructorArguments[0].Value is ITypeSymbol typeSymbolArg)
                 {
-                    var registry = BuildRegistry(context.Compilation);
+                    var registry = lazyRegistry.Value;
                     if (!TypeSymbolHelpers.IsSupportedType(typeSymbolArg, registry))
                     {
                         var attrLocation = serializableAttr.ApplicationSyntaxReference?.GetSyntax()?.GetLocation() ?? errorLocation;

@@ -569,6 +569,156 @@ public class TestGenJsonDiagnostics
             "GENJSON004 found but not expected. All diagnostics:\n" + string.Join("\n", diagnostics.Select(d => $"{d.Id} ({d.Severity}): {d.GetMessage()}")));
     }
 
+    [Test]
+    public void MultipleSerializableClasses_ValidCustomConverterAndInvalid_ReportsOnlyInvalid()
+    {
+        var code = """
+            using System;
+            using System.Collections.Generic;
+            using GenJson;
+
+            namespace TestNamespace;
+
+            [GenJson]
+            public partial class ValidModel
+            {
+                public string Name { get; set; } = "";
+            }
+
+            public struct CustomId
+            {
+                public int Value { get; }
+            }
+
+            [GenJsonConverter(typeof(CustomId))]
+            public static class CustomIdConverter
+            {
+                public static int GetSize(CustomId value) => 0;
+                public static void WriteJson(Span<char> span, ref int index, CustomId value) {}
+                public static CustomId? FromJson(ReadOnlySpan<char> span, ref int index) => null;
+                public static int GetSizeUtf8(CustomId value) => 0;
+                public static void WriteJsonUtf8(Span<byte> span, ref int index, CustomId value) {}
+                public static CustomId? FromJsonUtf8(ReadOnlySpan<byte> span, ref int index) => null;
+            }
+
+            public class UnsupportedModel
+            {
+                public string Name { get; set; } = "";
+            }
+
+            [GenJsonSerializable(typeof(ValidModel))]
+            public static partial class ValidModelSerializer
+            {
+            }
+
+            [GenJsonSerializable(typeof(CustomId))]
+            public static partial class CustomIdSerializer
+            {
+            }
+
+            [GenJsonSerializable(typeof(UnsupportedModel))]
+            public static partial class InvalidModelSerializer
+            {
+            }
+
+            [GenJsonSerializable(typeof(List<UnsupportedModel>))]
+            public static partial class InvalidListSerializer
+            {
+            }
+            """;
+
+        var diagnostics = GetDiagnostics(code);
+        var genJsonDiagnostics = diagnostics.Where(d => d.Id.StartsWith("GENJSON")).ToList();
+        var genJson004 = genJsonDiagnostics.Where(d => d is { Id: "GENJSON004", Severity: DiagnosticSeverity.Error }).ToList();
+
+        Assert.That(genJsonDiagnostics.Count, Is.EqualTo(2),
+            "Unexpected GENJSON diagnostics:\n" + string.Join("\n", genJsonDiagnostics.Select(d => $"{d.Id} ({d.Severity}): {d.GetMessage()}")));
+        Assert.That(genJson004.Count, Is.EqualTo(2));
+        Assert.That(genJson004.All(d => d.GetMessage().Contains("UnsupportedModel")), Is.True,
+            "Expected GENJSON004 for UnsupportedModel only:\n" + string.Join("\n", genJson004.Select(d => d.GetMessage())));
+    }
+
+    [Test]
+    public void MultipleSerializableClasses_AcrossMultipleFiles_ReportsExpectedDiagnostics()
+    {
+        var models = """
+            using System;
+            using GenJson;
+
+            namespace TestNamespace;
+
+            [GenJson]
+            public partial class ValidModel
+            {
+                public string Name { get; set; } = "";
+            }
+
+            public struct CustomId
+            {
+                public int Value { get; }
+            }
+
+            [GenJsonConverter(typeof(CustomId))]
+            public static class CustomIdConverter
+            {
+                public static int GetSize(CustomId value) => 0;
+                public static void WriteJson(Span<char> span, ref int index, CustomId value) {}
+                public static CustomId? FromJson(ReadOnlySpan<char> span, ref int index) => null;
+                public static int GetSizeUtf8(CustomId value) => 0;
+                public static void WriteJsonUtf8(Span<byte> span, ref int index, CustomId value) {}
+                public static CustomId? FromJsonUtf8(ReadOnlySpan<byte> span, ref int index) => null;
+            }
+
+            public class UnsupportedModel
+            {
+                public int Id { get; set; }
+            }
+            """;
+
+        var validSerializer = """
+            using GenJson;
+
+            namespace TestNamespace;
+
+            [GenJsonSerializable(typeof(ValidModel))]
+            public static partial class ValidModelSerializer
+            {
+            }
+            """;
+
+        var customConverterSerializer = """
+            using System.Collections.Generic;
+            using GenJson;
+
+            namespace TestNamespace;
+
+            [GenJsonSerializable(typeof(List<CustomId>))]
+            public static partial class CustomIdListSerializer
+            {
+            }
+            """;
+
+        var invalidSerializer = """
+            using GenJson;
+
+            namespace TestNamespace;
+
+            [GenJsonSerializable(typeof(UnsupportedModel))]
+            public static partial class InvalidModelSerializer
+            {
+            }
+            """;
+
+        var diagnostics = GetDiagnostics([models, validSerializer, customConverterSerializer, invalidSerializer]);
+        var genJsonDiagnostics = diagnostics.Where(d => d.Id.StartsWith("GENJSON")).ToList();
+
+        Assert.That(genJsonDiagnostics.Count, Is.EqualTo(1),
+            "Unexpected GENJSON diagnostics:\n" + string.Join("\n", genJsonDiagnostics.Select(d => $"{d.Id} ({d.Severity}): {d.GetMessage()}")));
+        Assert.That(genJsonDiagnostics[0].Id, Is.EqualTo("GENJSON004"));
+        Assert.That(genJsonDiagnostics[0].Severity, Is.EqualTo(DiagnosticSeverity.Error));
+        Assert.That(genJsonDiagnostics[0].GetMessage(), Does.Contain("UnsupportedModel"));
+    }
+
     private static MetadataReference CreateExternalConverterReference()
     {
         var externalCode = """
@@ -623,12 +773,19 @@ public class TestGenJsonDiagnostics
     }
 
     private static ImmutableArray<Diagnostic> GetDiagnostics(string code, params MetadataReference[] additionalReferences)
+        => GetDiagnostics([code], additionalReferences);
+
+    private static ImmutableArray<Diagnostic> GetDiagnostics(string[] codes, params MetadataReference[] additionalReferences)
     {
         var references = GetBaseReferences();
         references.AddRange(additionalReferences);
 
+        var syntaxTrees = codes
+            .Select(code => CSharpSyntaxTree.ParseText(SourceText.From(code, Encoding.UTF8), new CSharpParseOptions(LanguageVersion.Latest)))
+            .ToArray();
+
         var compilation = CSharpCompilation.Create("TestAssembly",
-            [CSharpSyntaxTree.ParseText(SourceText.From(code, Encoding.UTF8), new CSharpParseOptions(LanguageVersion.Latest))],
+            syntaxTrees,
             references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
                 .WithNullableContextOptions(NullableContextOptions.Enable));
