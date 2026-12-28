@@ -99,16 +99,16 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
                 return new ConverterRegistry(sortedMappings);
             });
 
-        var rawClassContexts = context.SyntaxProvider
+        var rawClassData = context.SyntaxProvider
             .ForAttributeWithMetadataName(
                 "GenJson.GenJsonAttribute",
                 (node, ct) => node is TypeDeclarationSyntax,
-                (ctx, _) => ctx);
-
-        var classData = rawClassContexts
-            .Combine(registryProvider)
-            .Select((tuple, ct) => ModelExtractor.GetClassData(tuple.Left, tuple.Right, ct))
+                (ctx, ct) => ModelExtractor.GetClassData(ctx, ct))
             .Where(x => x is not null);
+
+        var classData = rawClassData
+            .Combine(registryProvider)
+            .Select((tuple, _) => ModelExtractor.ResolveClassConverters(tuple.Left!, tuple.Right));
 
         context.RegisterSourceOutput(classData, Generate!);
 
@@ -127,13 +127,16 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
 
         context.RegisterSourceOutput(collectedWithAssembly, AssemblyInitializerEmitter.GenerateAssemblyInitializer!);
 
-        var serializerData = context.SyntaxProvider
+        var rawSerializerData = context.SyntaxProvider
             .ForAttributeWithMetadataName(
                 "GenJson.GenJsonSerializableAttribute",
                 IsClassSyntaxNodeValid,
-                (ctx, _) => ctx)
+                (ctx, ct) => ModelExtractor.GetSerializerClassData(ctx, ct))
+            .Where(x => x is not null);
+
+        var serializerData = rawSerializerData
             .Combine(registryProvider)
-            .Select((tuple, ct) => ModelExtractor.GetSerializerClassData(tuple.Left, tuple.Right, ct))
+            .Select((tuple, _) => ModelExtractor.ResolveSerializerConverters(tuple.Left!, tuple.Right))
             .Where(x => x is not null);
 
         context.RegisterSourceOutput(serializerData, SerializerClassEmitter.GenerateSerializerClass!);

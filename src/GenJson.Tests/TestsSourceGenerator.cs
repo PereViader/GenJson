@@ -883,7 +883,289 @@ namespace MyTest
         Assert.That(files[0], Does.Not.Contain("NestedInsideGeneric"));
     }
 
-    private static (IEnumerable<string> code, ImmutableArray<Diagnostic> diagnostics) Generate(string code, params MetadataReference[] extraReferences)
+    [Test]
+    public void IncrementalCaching_UnrelatedSyntaxTreeEdit_CachesAllOutputs()
+    {
+        var modelCode = """
+using System.Collections.Generic;
+using GenJson;
+
+namespace MyTest
+{
+    [GenJson]
+    public partial class Player
+    {
+        public int Id { get; set; }
+        public string? Name { get; set; }
+    }
+
+    [GenJsonSerializable(typeof(List<int>))]
+    public static partial class IntListSerializer
+    {
+    }
+}
+""";
+
+        var unrelatedCodeV1 = """
+namespace MyTest
+{
+    public class Unrelated
+    {
+        public int Value => 1;
+    }
+}
+""";
+
+        var unrelatedCodeV2 = """
+namespace MyTest
+{
+    public class Unrelated
+    {
+        public int Value => 2;
+    }
+}
+""";
+
+        var parseOptions = new CSharpParseOptions(LanguageVersion.Latest);
+        var modelTree = CSharpSyntaxTree.ParseText(SourceText.From(modelCode, Encoding.UTF8), parseOptions, path: "Models.cs");
+        var unrelatedTreeV1 = CSharpSyntaxTree.ParseText(SourceText.From(unrelatedCodeV1, Encoding.UTF8), parseOptions, path: "Unrelated.cs");
+        var unrelatedTreeV2 = CSharpSyntaxTree.ParseText(SourceText.From(unrelatedCodeV2, Encoding.UTF8), parseOptions, path: "Unrelated.cs");
+
+        var compilation1 = CreateCompilation(new[] { modelTree, unrelatedTreeV1 });
+        var driver = CreateTrackingDriver();
+
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation1, out var outputCompilation1, out _);
+        Assert.That(outputCompilation1.GetDiagnostics(), Is.Empty);
+
+        var generated1 = outputCompilation1.SyntaxTrees.Skip(2).Select(t => t.ToString()).ToList();
+        Assert.That(generated1.Count, Is.EqualTo(3)); // Player + IntListSerializer + AssemblyInitializer
+
+        var compilation2 = compilation1.ReplaceSyntaxTree(unrelatedTreeV1, unrelatedTreeV2);
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation2, out var outputCompilation2, out _);
+        Assert.That(outputCompilation2.GetDiagnostics(), Is.Empty);
+
+        var runResult = driver.GetRunResult().Results[0];
+        var outputSteps = runResult.TrackedOutputSteps
+            .SelectMany(kvp => kvp.Value)
+            .ToList();
+
+        Assert.That(outputSteps, Is.Not.Empty);
+        foreach (var step in outputSteps)
+        {
+            foreach (var output in step.Outputs)
+            {
+                Assert.That(
+                    output.Reason,
+                    Is.EqualTo(IncrementalStepRunReason.Cached).Or.EqualTo(IncrementalStepRunReason.Unchanged),
+                    $"Expected Cached or Unchanged output after unrelated edit, got {output.Reason}.");
+            }
+        }
+    }
+
+    [Test]
+    public void IncrementalCaching_GlobalConverterAddedAndChanged_InvalidatesAffectedTypes()
+    {
+        var modelsCode = """
+using System.Collections.Generic;
+using GenJson;
+
+namespace MyTest
+{
+    public struct CustomId
+    {
+        public int Id { get; set; }
+    }
+
+    [GenJson]
+    public partial class AffectedModel
+    {
+        public CustomId Id { get; set; }
+    }
+
+    [GenJson]
+    public partial class UnaffectedModel
+    {
+        public string? Name { get; set; }
+    }
+
+    [GenJsonSerializable(typeof(List<CustomId>))]
+    public static partial class CustomIdListSerializer
+    {
+    }
+}
+""";
+
+        var converterNone = """
+namespace MyTest
+{
+}
+""";
+
+        var converterV1 = """
+using System;
+using GenJson;
+
+namespace MyTest
+{
+    [GenJsonConverter(typeof(CustomId))]
+    public static class CustomIdConverterV1
+    {
+        public static int GetSize(CustomId value) => 5;
+        public static void WriteJson(Span<char> span, ref int index, CustomId value) {}
+        public static CustomId? FromJson(ReadOnlySpan<char> span, ref int index) => null;
+        public static int GetSizeUtf8(CustomId value) => 5;
+        public static void WriteJsonUtf8(Span<byte> span, ref int index, CustomId value) {}
+        public static CustomId? FromJsonUtf8(ReadOnlySpan<byte> span, ref int index) => null;
+    }
+}
+""";
+
+        var converterV2 = """
+using System;
+using GenJson;
+
+namespace MyTest
+{
+    [GenJsonConverter(typeof(CustomId))]
+    public static class CustomIdConverterV2
+    {
+        public static int GetSize(CustomId value) => 5;
+        public static void WriteJson(Span<char> span, ref int index, CustomId value) {}
+        public static CustomId? FromJson(ReadOnlySpan<char> span, ref int index) => null;
+        public static int GetSizeUtf8(CustomId value) => 5;
+        public static void WriteJsonUtf8(Span<byte> span, ref int index, CustomId value) {}
+        public static CustomId? FromJsonUtf8(ReadOnlySpan<byte> span, ref int index) => null;
+    }
+}
+""";
+
+        var parseOptions = new CSharpParseOptions(LanguageVersion.Latest);
+        var modelsTree = CSharpSyntaxTree.ParseText(SourceText.From(modelsCode, Encoding.UTF8), parseOptions, path: "Models.cs");
+        var convTreeNone = CSharpSyntaxTree.ParseText(SourceText.From(converterNone, Encoding.UTF8), parseOptions, path: "Converters.cs");
+        var convTreeV1 = CSharpSyntaxTree.ParseText(SourceText.From(converterV1, Encoding.UTF8), parseOptions, path: "Converters.cs");
+        var convTreeV2 = CSharpSyntaxTree.ParseText(SourceText.From(converterV2, Encoding.UTF8), parseOptions, path: "Converters.cs");
+
+        // Run 1: no global converter
+        var compilation1 = CreateCompilation(new[] { modelsTree, convTreeNone });
+        var driver = CreateTrackingDriver();
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation1, out var outputCompilation1, out _);
+
+        var run1Files = outputCompilation1.SyntaxTrees.Skip(2).Select(t => t.FilePath).ToList();
+        Assert.That(run1Files.Any(p => p.Contains("CustomIdListSerializer")), Is.False);
+
+        // Run 2: add global converter V1
+        var compilation2 = compilation1.ReplaceSyntaxTree(convTreeNone, convTreeV1);
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation2, out var outputCompilation2, out _);
+        Assert.That(outputCompilation2.GetDiagnostics(), Is.Empty);
+
+        var run2Affected = outputCompilation2.SyntaxTrees.Single(t => t.FilePath.Contains("AffectedModel")).ToString();
+        var run2Serializer = outputCompilation2.SyntaxTrees.Single(t => t.FilePath.Contains("CustomIdListSerializer")).ToString();
+        Assert.That(run2Affected, Does.Contain("global::MyTest.CustomIdConverterV1.WriteJson"));
+        Assert.That(run2Serializer, Does.Contain("global::MyTest.CustomIdConverterV1.WriteJson"));
+
+        var run2Result = driver.GetRunResult().Results[0];
+        AssertStepReasonForClass(run2Result, "UnaffectedModel", IncrementalStepRunReason.Unchanged, IncrementalStepRunReason.Cached);
+        AssertStepReasonForClass(run2Result, "AffectedModel", IncrementalStepRunReason.Modified, IncrementalStepRunReason.New);
+        AssertStepReasonForClass(run2Result, "CustomIdListSerializer", IncrementalStepRunReason.New, IncrementalStepRunReason.Modified);
+
+        // Run 3: change global converter from V1 to V2
+        var compilation3 = compilation2.ReplaceSyntaxTree(convTreeV1, convTreeV2);
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation3, out var outputCompilation3, out _);
+        Assert.That(outputCompilation3.GetDiagnostics(), Is.Empty);
+
+        var run3Affected = outputCompilation3.SyntaxTrees.Single(t => t.FilePath.Contains("AffectedModel")).ToString();
+        var run3Serializer = outputCompilation3.SyntaxTrees.Single(t => t.FilePath.Contains("CustomIdListSerializer")).ToString();
+        Assert.That(run3Affected, Does.Contain("global::MyTest.CustomIdConverterV2.WriteJson"));
+        Assert.That(run3Affected, Does.Not.Contain("CustomIdConverterV1"));
+        Assert.That(run3Serializer, Does.Contain("global::MyTest.CustomIdConverterV2.WriteJson"));
+        Assert.That(run3Serializer, Does.Not.Contain("CustomIdConverterV1"));
+
+        var run3Result = driver.GetRunResult().Results[0];
+        AssertStepReasonForClass(run3Result, "UnaffectedModel", IncrementalStepRunReason.Unchanged, IncrementalStepRunReason.Cached);
+        AssertStepReasonForClass(run3Result, "AffectedModel", IncrementalStepRunReason.Modified, IncrementalStepRunReason.New);
+        AssertStepReasonForClass(run3Result, "CustomIdListSerializer", IncrementalStepRunReason.Modified, IncrementalStepRunReason.New);
+    }
+
+    [Test]
+    public void IncrementalCaching_ExplicitMemberConverterOverridesGlobalConverter()
+    {
+        var code = """
+using System;
+using GenJson;
+
+namespace MyTest
+{
+    public struct CustomId
+    {
+        public int Id { get; set; }
+    }
+
+    [GenJsonConverter(typeof(CustomId))]
+    public static class GlobalCustomIdConverter
+    {
+        public static int GetSize(CustomId value) => 5;
+        public static void WriteJson(Span<char> span, ref int index, CustomId value) {}
+        public static CustomId? FromJson(ReadOnlySpan<char> span, ref int index) => null;
+        public static int GetSizeUtf8(CustomId value) => 5;
+        public static void WriteJsonUtf8(Span<byte> span, ref int index, CustomId value) {}
+        public static CustomId? FromJsonUtf8(ReadOnlySpan<byte> span, ref int index) => null;
+    }
+
+    public static class ExplicitCustomIdConverter
+    {
+        public static int GetSize(CustomId value) => 5;
+        public static void WriteJson(Span<char> span, ref int index, CustomId value) {}
+        public static CustomId? FromJson(ReadOnlySpan<char> span, ref int index) => null;
+        public static int GetSizeUtf8(CustomId value) => 5;
+        public static void WriteJsonUtf8(Span<byte> span, ref int index, CustomId value) {}
+        public static CustomId? FromJsonUtf8(ReadOnlySpan<byte> span, ref int index) => null;
+    }
+
+    [GenJson]
+    public partial class Holder
+    {
+        public CustomId GlobalId { get; set; }
+
+        [GenJsonConverter(typeof(ExplicitCustomIdConverter))]
+        public CustomId ExplicitId { get; set; }
+    }
+}
+""";
+
+        var generated = Generate(code);
+        Assert.That(generated.diagnostics, Is.Empty);
+
+        var combinedCode = string.Join("\n", generated.code);
+        Assert.That(combinedCode, Does.Contain("global::MyTest.GlobalCustomIdConverter.WriteJson"));
+        Assert.That(combinedCode, Does.Contain("global::MyTest.ExplicitCustomIdConverter.WriteJson"));
+    }
+
+    private static void AssertStepReasonForClass(
+        GeneratorRunResult runResult,
+        string className,
+        params IncrementalStepRunReason[] expectedReasons)
+    {
+        var matchingOutputs = runResult.TrackedOutputSteps
+            .SelectMany(kvp => kvp.Value)
+            .Where(step => step.Inputs.Any(input =>
+                input.Source.Outputs[input.OutputIndex].Value switch
+                {
+                    ClassData cd => cd.ClassName == className,
+                    SerializerClassData scd => scd.ClassName == className,
+                    _ => false
+                }))
+            .SelectMany(step => step.Outputs)
+            .ToList();
+
+        Assert.That(matchingOutputs, Is.Not.Empty, $"No tracked output step found for '{className}'.");
+        foreach (var output in matchingOutputs)
+        {
+            Assert.That(expectedReasons, Does.Contain(output.Reason),
+                $"Unexpected reason for '{className}': {output.Reason}. Expected one of: {string.Join(", ", expectedReasons)}.");
+        }
+    }
+
+    private static CSharpCompilation CreateCompilation(IEnumerable<SyntaxTree> syntaxTrees, params MetadataReference[] extraReferences)
     {
         List<MetadataReference> references = AppDomain.CurrentDomain
             .GetAssemblies()
@@ -894,11 +1176,27 @@ namespace MyTest
         references.Add(MetadataReference.CreateFromFile(typeof(GenJsonAttribute).Assembly.Location));
         references.AddRange(extraReferences);
 
-        var compilation = CSharpCompilation.Create("AssemblyName",
-            [CSharpSyntaxTree.ParseText(SourceText.From(code, Encoding.UTF8), new CSharpParseOptions(LanguageVersion.Latest))],
+        return CSharpCompilation.Create("AssemblyName",
+            syntaxTrees,
             references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
                 .WithNullableContextOptions(NullableContextOptions.Enable));
+    }
+
+    private static GeneratorDriver CreateTrackingDriver()
+    {
+        return CSharpGeneratorDriver.Create(
+            new[] { new GenJsonSourceGenerator().AsSourceGenerator() },
+            driverOptions: new GeneratorDriverOptions(
+                disabledOutputs: IncrementalGeneratorOutputKind.None,
+                trackIncrementalGeneratorSteps: true));
+    }
+
+    private static (IEnumerable<string> code, ImmutableArray<Diagnostic> diagnostics) Generate(string code, params MetadataReference[] extraReferences)
+    {
+        var compilation = CreateCompilation(
+            [CSharpSyntaxTree.ParseText(SourceText.From(code, Encoding.UTF8), new CSharpParseOptions(LanguageVersion.Latest))],
+            extraReferences);
 
         var driver = CSharpGeneratorDriver.Create(new GenJsonSourceGenerator());
         driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out _);

@@ -7,11 +7,10 @@ namespace GenJson.Generator;
 
 internal static class TypeClassifier
 {
-    internal static GenJsonDataType? GetGenJsonDataType(
+    internal static GenJsonDataType GetGenJsonDataType(
         ISymbol? propertySymbol,
         IParameterSymbol? parameterSymbol,
         ITypeSymbol type,
-        ConverterRegistry registry,
         ITypeSymbol? customConverterOverride = null)
     {
         var typeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
@@ -34,10 +33,6 @@ internal static class TypeClassifier
             {
                 converterTypeName = attrConvType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             }
-            else
-            {
-                converterTypeName = registry.GetConverterForType(typeName);
-            }
         }
 
         if (converterTypeName != null)
@@ -53,6 +48,30 @@ internal static class TypeClassifier
                 isNullableTarget,
                 isValueTypeTarget);
         }
+
+        return WrapPendingGlobalConverter(type, typeName, GetFallbackGenJsonDataType(propertySymbol, parameterSymbol, type, typeName));
+    }
+
+    private static GenJsonDataType WrapPendingGlobalConverter(ITypeSymbol type, string typeName, GenJsonDataType? fallbackType)
+    {
+        bool isNullableTarget = type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T ||
+                                type.NullableAnnotation == NullableAnnotation.Annotated ||
+                                (!type.IsValueType && type.NullableAnnotation == NullableAnnotation.None);
+        bool isValueTypeTarget = type.IsValueType;
+
+        return new GenJsonDataType.PendingGlobalConverter(
+            typeName,
+            isNullableTarget,
+            isValueTypeTarget,
+            fallbackType);
+    }
+
+    private static GenJsonDataType? GetFallbackGenJsonDataType(
+        ISymbol? propertySymbol,
+        IParameterSymbol? parameterSymbol,
+        ITypeSymbol type,
+        string typeName)
+    {
 
         if (type.TypeKind == TypeKind.Enum && type is INamedTypeSymbol enumType)
         {
@@ -83,8 +102,8 @@ internal static class TypeClassifier
         if (type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T &&
             type is INamedTypeSymbol { TypeArguments.Length: > 0 } namedRaw)
         {
-            var underlyingType = GetGenJsonDataType(propertySymbol, parameterSymbol, namedRaw.TypeArguments[0], registry);
-            return underlyingType != null ? new GenJsonDataType.Nullable(underlyingType) : null;
+            var underlyingType = GetGenJsonDataType(propertySymbol, parameterSymbol, namedRaw.TypeArguments[0]);
+            return new GenJsonDataType.Nullable(underlyingType);
         }
 
         switch (type.SpecialType)
@@ -164,17 +183,8 @@ internal static class TypeClassifier
                 }
             }
 
-            var keyGenType = GetGenJsonDataType(propertySymbol, parameterSymbol, keyType!, registry, keyConverterOverride);
-            if (keyGenType == null)
-            {
-                return null;
-            }
-
-            var valueGenType = GetGenJsonDataType(propertySymbol, parameterSymbol, valueType!, registry, valueConverterOverride);
-            if (valueGenType == null)
-            {
-                return null;
-            }
+            var keyGenType = GetGenJsonDataType(propertySymbol, parameterSymbol, keyType!, keyConverterOverride);
+            var valueGenType = GetGenJsonDataType(propertySymbol, parameterSymbol, valueType!, valueConverterOverride);
 
             var keyTypeName = keyType!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             var valueTypeName = valueType!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
@@ -225,11 +235,7 @@ internal static class TypeClassifier
                 }
             }
 
-            var elementGenType = GetGenJsonDataType(propertySymbol, parameterSymbol, resolvedElementType, registry, elementConverterOverride);
-            if (elementGenType == null)
-            {
-                return null;
-            }
+            var elementGenType = GetGenJsonDataType(propertySymbol, parameterSymbol, resolvedElementType, elementConverterOverride);
 
             var elementTypeName = resolvedElementType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             var isArray = type is IArrayTypeSymbol;

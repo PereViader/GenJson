@@ -13,7 +13,7 @@ internal static class ModelExtractor
 {
     private static readonly EquatableList<ContainingTypeInfo> EmptyContainingTypes = new(new List<ContainingTypeInfo>());
 
-    internal static ClassData? GetClassData(GeneratorAttributeSyntaxContext context, ConverterRegistry registry, CancellationToken ct)
+    internal static ClassData? GetClassData(GeneratorAttributeSyntaxContext context, CancellationToken ct)
     {
         var typeDeclaration = (TypeDeclarationSyntax)context.TargetNode;
         var typeSymbol = context.TargetSymbol as INamedTypeSymbol;
@@ -141,11 +141,7 @@ internal static class ModelExtractor
                                       nullableAnnotation == NullableAnnotation.Annotated ||
                                       (!memberType.IsValueType && nullableAnnotation == NullableAnnotation.None);
 
-                    var type = TypeClassifier.GetGenJsonDataType(member, null, memberType, registry);
-                    if (type == null)
-                    {
-                        continue;
-                    }
+                    var type = TypeClassifier.GetGenJsonDataType(member, null, memberType);
                     bool isValueType = memberType.IsValueType;
 
                     var propName = GetJsonName(member, null, namingPolicy);
@@ -196,11 +192,7 @@ internal static class ModelExtractor
                         _ => throw new InvalidOperationException()
                     };
 
-                    var newType = TypeClassifier.GetGenJsonDataType(originalSymbol, param, originalType, registry);
-                    if (newType == null)
-                    {
-                        continue;
-                    }
+                    var newType = TypeClassifier.GetGenJsonDataType(originalSymbol, param, originalType);
                     // IMPORTANT: For inherited parameters like "C" mapped to "A", we want to use the parameter's attributes if any,
                     // BUT if the parameter is just a pass-through (like C -> A), and C has NO attributes, we want A's JSON name.
                     // GetJsonName checks param first, then property.
@@ -338,7 +330,7 @@ internal static class ModelExtractor
         };
     }
 
-    internal static SerializerClassData? GetSerializerClassData(GeneratorAttributeSyntaxContext context, ConverterRegistry registry, CancellationToken ct)
+    internal static SerializerClassData? GetSerializerClassData(GeneratorAttributeSyntaxContext context, CancellationToken ct)
     {
         var typeDeclaration = (TypeDeclarationSyntax)context.TargetNode;
         var typeSymbol = context.TargetSymbol as INamedTypeSymbol;
@@ -355,22 +347,18 @@ internal static class ModelExtractor
             return null;
         }
 
-        RootTypeInfo? rootType = null;
         var attributes = typeSymbol.GetAttributes();
         var serializableAttr = attributes.FirstOrDefault(attr => attr.AttributeClass?.ToDisplayString() == "GenJson.GenJsonSerializableAttribute");
-        if (serializableAttr != null &&
-            serializableAttr.ConstructorArguments.Length == 1 &&
-            serializableAttr.ConstructorArguments[0].Value is ITypeSymbol typeSymbolArg)
+        if (serializableAttr == null ||
+            serializableAttr.ConstructorArguments.Length != 1 ||
+            serializableAttr.ConstructorArguments[0].Value is not ITypeSymbol typeSymbolArg)
         {
-            var resolvedType = TypeClassifier.GetGenJsonDataType(null, null, typeSymbolArg, registry);
-            if (resolvedType == null)
-            {
-                return null;
-            }
-
-            var rawTypeName = typeSymbolArg.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            rootType = new RootTypeInfo(rawTypeName, resolvedType);
+            return null;
         }
+
+        var resolvedType = TypeClassifier.GetGenJsonDataType(null, null, typeSymbolArg);
+        var rawTypeName = typeSymbolArg.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        var rootType = new RootTypeInfo(rawTypeName, resolvedType);
 
         var keyword = typeDeclaration.Keyword.Text;
         var typeNameSpace = (typeSymbol.ContainingNamespace == null || typeSymbol.ContainingNamespace.IsGlobalNamespace)
@@ -382,6 +370,159 @@ internal static class ModelExtractor
             typeNameSpace,
             keyword,
             rootType);
+    }
+
+    internal static ClassData ResolveClassConverters(ClassData raw, ConverterRegistry registry)
+    {
+        var resolvedConstructorArgs = ResolvePropertyList(raw.ConstructorArgs, registry);
+        var resolvedInitProperties = ResolvePropertyList(raw.InitProperties, registry);
+        var resolvedAllProperties = ResolvePropertyList(raw.AllProperties, registry);
+
+        if (ReferenceEquals(resolvedConstructorArgs, raw.ConstructorArgs) &&
+            ReferenceEquals(resolvedInitProperties, raw.InitProperties) &&
+            ReferenceEquals(resolvedAllProperties, raw.AllProperties))
+        {
+            return raw;
+        }
+
+        return raw with
+        {
+            ConstructorArgs = resolvedConstructorArgs,
+            InitProperties = resolvedInitProperties,
+            AllProperties = resolvedAllProperties
+        };
+    }
+
+    private static EquatableList<PropertyData> ResolvePropertyList(EquatableList<PropertyData> properties, ConverterRegistry registry)
+    {
+        var source = properties.Value;
+        if (source.Count == 0)
+        {
+            return properties;
+        }
+
+        List<PropertyData>? resolved = null;
+        for (int i = 0; i < source.Count; i++)
+        {
+            var prop = source[i];
+            var resolvedType = ResolveConverters(prop.Type, registry);
+            if (resolvedType == null)
+            {
+                if (resolved == null)
+                {
+                    resolved = new List<PropertyData>(source.Count);
+                    for (int j = 0; j < i; j++)
+                    {
+                        resolved.Add(source[j]);
+                    }
+                }
+                continue;
+            }
+
+            if (!ReferenceEquals(resolvedType, prop.Type))
+            {
+                if (resolved == null)
+                {
+                    resolved = new List<PropertyData>(source.Count);
+                    for (int j = 0; j < i; j++)
+                    {
+                        resolved.Add(source[j]);
+                    }
+                }
+                resolved.Add(prop with { Type = resolvedType });
+            }
+            else if (resolved != null)
+            {
+                resolved.Add(prop);
+            }
+        }
+
+        return resolved != null ? new EquatableList<PropertyData>(resolved) : properties;
+    }
+
+    internal static SerializerClassData? ResolveSerializerConverters(SerializerClassData raw, ConverterRegistry registry)
+    {
+        if (raw.RootType == null)
+        {
+            return null;
+        }
+
+        var resolvedType = ResolveConverters(raw.RootType.Type, registry);
+        if (resolvedType == null)
+        {
+            return null;
+        }
+
+        return ReferenceEquals(resolvedType, raw.RootType.Type)
+            ? raw
+            : raw with { RootType = raw.RootType with { Type = resolvedType } };
+    }
+
+    private static GenJsonDataType? ResolveConverters(GenJsonDataType type, ConverterRegistry registry)
+    {
+        switch (type)
+        {
+            case GenJsonDataType.PendingGlobalConverter pending:
+            {
+                var converterTypeName = registry.GetConverterForType(pending.TargetTypeName);
+                if (converterTypeName != null)
+                {
+                    return new GenJsonDataType.CustomConverter(
+                        converterTypeName,
+                        pending.TargetTypeName,
+                        pending.IsNullable,
+                        pending.IsValueType);
+                }
+
+                return pending.FallbackType == null
+                    ? null
+                    : ResolveConverters(pending.FallbackType, registry);
+            }
+            case GenJsonDataType.Nullable nullable:
+            {
+                var resolvedUnderlying = ResolveConverters(nullable.Underlying, registry);
+                if (resolvedUnderlying == null)
+                {
+                    return null;
+                }
+
+                return ReferenceEquals(resolvedUnderlying, nullable.Underlying)
+                    ? nullable
+                    : new GenJsonDataType.Nullable(resolvedUnderlying);
+            }
+            case GenJsonDataType.Enumerable enumerable:
+            {
+                var resolvedElement = ResolveConverters(enumerable.ElementType, registry);
+                if (resolvedElement == null)
+                {
+                    return null;
+                }
+
+                return ReferenceEquals(resolvedElement, enumerable.ElementType)
+                    ? enumerable
+                    : enumerable with { ElementType = resolvedElement };
+            }
+            case GenJsonDataType.Dictionary dictionary:
+            {
+                var resolvedKey = ResolveConverters(dictionary.KeyType, registry);
+                if (resolvedKey == null)
+                {
+                    return null;
+                }
+
+                var resolvedValue = ResolveConverters(dictionary.ValueType, registry);
+                if (resolvedValue == null)
+                {
+                    return null;
+                }
+
+                return ReferenceEquals(resolvedKey, dictionary.KeyType) && ReferenceEquals(resolvedValue, dictionary.ValueType)
+                    ? dictionary
+                    : dictionary with { KeyType = resolvedKey, ValueType = resolvedValue };
+            }
+            default:
+                return type;
+        }
     }
 
     internal static PropertyData? GetPropertyForParameter(
