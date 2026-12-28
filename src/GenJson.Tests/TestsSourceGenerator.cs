@@ -508,6 +508,213 @@ namespace MyTest
         Assert.That(combinedCode, Does.Contain("global::GenJson.GenJsonWriter.WriteChar(span, ref index, kvp0.Key);"));
     }
 
+    [Test]
+    public void UnsupportedRootTypeIsRejectedTest()
+    {
+        var code = """
+using System.Collections.Generic;
+using GenJson;
+
+namespace MyTest
+{
+    public class UnsupportedClass
+    {
+        public int Value { get; set; }
+    }
+
+    public struct UnsupportedStruct
+    {
+        public int Value { get; set; }
+    }
+
+    [GenJsonSerializable(typeof(UnsupportedClass))]
+    public static partial class UnsupportedClassSerializer { }
+
+    [GenJsonSerializable(typeof(UnsupportedStruct?))]
+    public static partial class UnsupportedNullableSerializer { }
+
+    [GenJsonSerializable(typeof(List<UnsupportedClass>))]
+    public static partial class UnsupportedListSerializer { }
+
+    [GenJsonSerializable(typeof(Dictionary<string, UnsupportedClass>))]
+    public static partial class UnsupportedDictValueSerializer { }
+
+    [GenJsonSerializable(typeof(Dictionary<UnsupportedClass, int>))]
+    public static partial class UnsupportedDictKeySerializer { }
+}
+""";
+
+        var generated = Generate(code);
+        Assert.That(generated.diagnostics, Is.Empty);
+
+        var combinedCode = string.Join("\n", generated.code);
+        Assert.That(combinedCode, Does.Not.Contain("UnsupportedClassSerializer"));
+        Assert.That(combinedCode, Does.Not.Contain("UnsupportedNullableSerializer"));
+        Assert.That(combinedCode, Does.Not.Contain("UnsupportedListSerializer"));
+        Assert.That(combinedCode, Does.Not.Contain("UnsupportedDictValueSerializer"));
+        Assert.That(combinedCode, Does.Not.Contain("UnsupportedDictKeySerializer"));
+        Assert.That(combinedCode, Does.Not.Contain("TryParseInt"));
+    }
+
+    [Test]
+    public void UnsupportedPropertyTypeIsSkippedTest()
+    {
+        var code = """
+using System.Collections.Generic;
+using GenJson;
+
+namespace MyTest
+{
+    public class UnsupportedClass
+    {
+        public int Value { get; set; }
+    }
+
+    public struct UnsupportedStruct
+    {
+        public int Value { get; set; }
+    }
+
+    [GenJson]
+    public partial class Container
+    {
+        public string Good { get; set; } = "";
+        public UnsupportedClass? BadClass { get; set; }
+        public UnsupportedStruct? BadNullable { get; set; }
+        public List<UnsupportedClass>? BadList { get; set; }
+        public Dictionary<string, UnsupportedClass>? BadDict { get; set; }
+        public Dictionary<UnsupportedClass, string>? BadKeyDict { get; set; }
+    }
+}
+""";
+
+        var generated = Generate(code);
+        Assert.That(generated.diagnostics, Is.Empty);
+
+        var combinedCode = string.Join("\n", generated.code);
+        Assert.That(combinedCode, Does.Contain("Good"));
+        Assert.That(combinedCode, Does.Not.Contain("BadClass"));
+        Assert.That(combinedCode, Does.Not.Contain("BadNullable"));
+        Assert.That(combinedCode, Does.Not.Contain("BadList"));
+        Assert.That(combinedCode, Does.Not.Contain("BadDict"));
+        Assert.That(combinedCode, Does.Not.Contain("BadKeyDict"));
+        Assert.That(combinedCode, Does.Not.Contain("TryParseInt"));
+    }
+
+    [Test]
+    public void RootNestedGlobalConverterResolvedDirectlyTest()
+    {
+        var code = """
+using System;
+using GenJson;
+
+namespace MyTest
+{
+    public sealed class NestedCustomRef
+    {
+        public int Id { get; }
+        public NestedCustomRef(int id) => Id = id;
+    }
+
+    public readonly struct NestedCustomId
+    {
+        public int Id { get; }
+        public NestedCustomId(int id) => Id = id;
+    }
+
+    public static class ConverterHost
+    {
+        [GenJsonConverter(typeof(NestedCustomRef))]
+        public static class NestedCustomRefConverter
+        {
+            public static int GetSize(NestedCustomRef value) => 5;
+            public static void WriteJson(Span<char> span, ref int index, NestedCustomRef value) {}
+            public static NestedCustomRef? FromJson(ReadOnlySpan<char> span, ref int index) => null;
+            public static int GetSizeUtf8(NestedCustomRef value) => 5;
+            public static void WriteJsonUtf8(Span<byte> span, ref int index, NestedCustomRef value) {}
+            public static NestedCustomRef? FromJsonUtf8(ReadOnlySpan<byte> span, ref int index) => null;
+        }
+
+        [GenJsonConverter(typeof(NestedCustomId))]
+        public static class NestedCustomIdConverter
+        {
+            public static int GetSize(NestedCustomId value) => 5;
+            public static void WriteJson(Span<char> span, ref int index, NestedCustomId value) {}
+            public static NestedCustomId? FromJson(ReadOnlySpan<char> span, ref int index) => null;
+            public static int GetSizeUtf8(NestedCustomId value) => 5;
+            public static void WriteJsonUtf8(Span<byte> span, ref int index, NestedCustomId value) {}
+            public static NestedCustomId? FromJsonUtf8(ReadOnlySpan<byte> span, ref int index) => null;
+        }
+    }
+
+    [GenJsonSerializable(typeof(NestedCustomRef))]
+    public static partial class NestedCustomRefSerializer { }
+
+    [GenJson]
+    public partial class NestedStructHolder
+    {
+        public NestedCustomId Id { get; set; }
+    }
+}
+""";
+
+        var generated = Generate(code);
+        Assert.That(generated.diagnostics, Is.Empty);
+
+        var combinedCode = string.Join("\n", generated.code);
+        Assert.That(combinedCode, Does.Contain("NestedCustomRefSerializer"));
+        Assert.That(combinedCode, Does.Contain("global::MyTest.ConverterHost.NestedCustomRefConverter.WriteJson"));
+        Assert.That(combinedCode, Does.Contain("global::MyTest.ConverterHost.NestedCustomRefConverter.FromJson"));
+        Assert.That(combinedCode, Does.Contain("global::MyTest.ConverterHost.NestedCustomIdConverter.WriteJson"));
+        Assert.That(combinedCode, Does.Contain("global::MyTest.ConverterHost.NestedCustomIdConverter.FromJson"));
+    }
+
+    [Test]
+    public void RootSupportedTypesGenerateTest()
+    {
+        var code = """
+using System.Collections.Generic;
+using GenJson;
+
+namespace MyTest
+{
+    [GenJsonEnumAsText]
+    public enum RootColor
+    {
+        Red,
+        Green
+    }
+
+    [GenJsonSerializable(typeof(List<int>))]
+    public static partial class IntListRootSerializer { }
+
+    [GenJsonSerializable(typeof(Dictionary<string, RootColor>))]
+    public static partial class EnumDictRootSerializer { }
+
+    [GenJsonSerializable(typeof(RootColor))]
+    public static partial class EnumRootSerializer { }
+
+    [GenJson]
+    public partial class NullableHolder
+    {
+        public int? MaybeInt { get; set; }
+    }
+}
+""";
+
+        var generated = Generate(code);
+        Assert.That(generated.diagnostics, Is.Empty);
+
+        var combinedCode = string.Join("\n", generated.code);
+        Assert.That(combinedCode, Does.Contain("IntListRootSerializer"));
+        Assert.That(combinedCode, Does.Contain("EnumDictRootSerializer"));
+        Assert.That(combinedCode, Does.Contain("EnumRootSerializer"));
+        Assert.That(combinedCode, Does.Contain("NullableHolder"));
+        Assert.That(combinedCode, Does.Contain("MaybeInt"));
+        Assert.That(combinedCode, Does.Contain("\"Red\""));
+        Assert.That(combinedCode, Does.Contain("\"Green\""));
+    }
+
     private static (IEnumerable<string> code, ImmutableArray<Diagnostic> diagnostics) Generate(string code, params MetadataReference[] extraReferences)
     {
         List<MetadataReference> references = AppDomain.CurrentDomain
