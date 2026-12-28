@@ -11,6 +11,8 @@ namespace GenJson.Generator;
 
 internal static class ModelExtractor
 {
+    private static readonly EquatableList<ContainingTypeInfo> EmptyContainingTypes = new(new List<ContainingTypeInfo>());
+
     internal static ClassData? GetClassData(GeneratorAttributeSyntaxContext context, ConverterRegistry registry, CancellationToken ct)
     {
         var typeDeclaration = (TypeDeclarationSyntax)context.TargetNode;
@@ -23,9 +25,31 @@ internal static class ModelExtractor
         bool isStatic = typeDeclaration.Modifiers.Any(SyntaxKind.StaticKeyword);
         bool isPartial = typeDeclaration.Modifiers.Any(SyntaxKind.PartialKeyword);
 
-        if (isStatic || !isPartial)
+        if (isStatic || !isPartial || typeSymbol.IsGenericType)
         {
             return null;
+        }
+
+        EquatableList<ContainingTypeInfo> containingTypes;
+        if (typeSymbol.ContainingType is null)
+        {
+            containingTypes = EmptyContainingTypes;
+        }
+        else
+        {
+            var containingTypesList = new List<ContainingTypeInfo>();
+            for (var containing = typeSymbol.ContainingType; containing != null; containing = containing.ContainingType)
+            {
+                if (containing.IsGenericType)
+                {
+                    return null;
+                }
+
+                containingTypesList.Add(new ContainingTypeInfo(containing.Name, GetTypeDeclarationKeyword(containing)));
+            }
+
+            containingTypesList.Reverse();
+            containingTypes = new EquatableList<ContainingTypeInfo>(containingTypesList);
         }
 
         if (typeSymbol.DeclaringSyntaxReferences.Length > 1)
@@ -299,7 +323,19 @@ internal static class ModelExtractor
             }
         }
 
-        return new ClassData(typeSymbol.Name, typeNameSpace, new EquatableList<PropertyData>(constructorArgs), new EquatableList<PropertyData>(initProperties), new EquatableList<PropertyData>(properties), keyword, typeSymbol.IsAbstract, hasGenJsonBase, isNullableContext, polymorphicDiscriminatorProp, new EquatableList<DerivedTypeData>(derivedTypes));
+        return new ClassData(typeSymbol.Name, typeNameSpace, containingTypes, new EquatableList<PropertyData>(constructorArgs), new EquatableList<PropertyData>(initProperties), new EquatableList<PropertyData>(properties), keyword, typeSymbol.IsAbstract, hasGenJsonBase, isNullableContext, polymorphicDiscriminatorProp, new EquatableList<DerivedTypeData>(derivedTypes));
+    }
+
+    private static string GetTypeDeclarationKeyword(INamedTypeSymbol typeSymbol)
+    {
+        return (typeSymbol.TypeKind, typeSymbol.IsRecord, typeSymbol.IsValueType) switch
+        {
+            (TypeKind.Interface, _, _) => "interface",
+            (_, true, true) => "record struct",
+            (_, true, false) => "record",
+            (_, false, true) => "struct",
+            (_, false, false) => "class"
+        };
     }
 
     internal static SerializerClassData? GetSerializerClassData(GeneratorAttributeSyntaxContext context, ConverterRegistry registry, CancellationToken ct)

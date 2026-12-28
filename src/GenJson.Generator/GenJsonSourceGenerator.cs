@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -116,9 +117,7 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
         var collectedWithAssembly = classData
             .Select((data, _) => {
                 if (data == null) return new InitializerTypeInfo("", false, false, false);
-                var fullyQualifiedName = string.IsNullOrEmpty(data.Namespace)
-                    ? $"global::{data.ClassName}"
-                    : $"global::{data.Namespace}.{data.ClassName}";
+                var fullyQualifiedName = GetFullyQualifiedName(data);
                 bool isStruct = data.Keyword.Contains("struct");
                 return new InitializerTypeInfo(fullyQualifiedName, isStruct, data.IsAbstract, data.DerivedTypes.Value.Count > 0);
             })
@@ -145,6 +144,59 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
         return node is ClassDeclarationSyntax;
     }
 
+    private static string GetFullyQualifiedName(ClassData data)
+    {
+        if (data.ContainingTypes.Value.Count == 0)
+        {
+            return string.IsNullOrEmpty(data.Namespace)
+                ? $"global::{data.ClassName}"
+                : $"global::{data.Namespace}.{data.ClassName}";
+        }
+
+        var sb = new StringBuilder("global::");
+        if (!string.IsNullOrEmpty(data.Namespace))
+        {
+            sb.Append(data.Namespace);
+            sb.Append('.');
+        }
+
+        foreach (var containing in data.ContainingTypes.Value)
+        {
+            sb.Append(containing.Name);
+            sb.Append('.');
+        }
+
+        sb.Append(data.ClassName);
+        return sb.ToString();
+    }
+
+    private static string GetHintName(ClassData data)
+    {
+        if (data.ContainingTypes.Value.Count == 0)
+        {
+            return string.IsNullOrEmpty(data.Namespace)
+                ? $"{data.ClassName}.GenJson.g.cs"
+                : $"{data.Namespace}_{data.ClassName}.GenJson.g.cs";
+        }
+
+        var sb = new StringBuilder();
+        if (!string.IsNullOrEmpty(data.Namespace))
+        {
+            sb.Append(data.Namespace);
+            sb.Append('_');
+        }
+
+        foreach (var containing in data.ContainingTypes.Value)
+        {
+            sb.Append(containing.Name);
+            sb.Append('_');
+        }
+
+        sb.Append(data.ClassName);
+        sb.Append(".GenJson.g.cs");
+        return sb.ToString();
+    }
+
     private static void Generate(SourceProductionContext context, ClassData? data)
     {
         if (data is null)
@@ -165,6 +217,12 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
         if (!string.IsNullOrEmpty(data.Namespace))
         {
             writer.AppendLine($"namespace {data.Namespace}");
+            writer.BeginBlock();
+        }
+
+        foreach (var containing in data.ContainingTypes.Value)
+        {
+            writer.AppendLine($"partial {containing.Keyword} {containing.Name}");
             writer.BeginBlock();
         }
 
@@ -193,14 +251,16 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
 
         writer.EndBlock();
 
+        for (int i = 0; i < data.ContainingTypes.Value.Count; i++)
+        {
+            writer.EndBlock();
+        }
+
         if (!string.IsNullOrEmpty(data.Namespace))
         {
             writer.EndBlock();
         }
 
-        var hintName = string.IsNullOrEmpty(data.Namespace)
-            ? $"{data.ClassName}.GenJson.g.cs"
-            : $"{data.Namespace}_{data.ClassName}.GenJson.g.cs";
-        context.AddSource(hintName, writer.ToString());
+        context.AddSource(GetHintName(data), writer.ToString());
     }
 }

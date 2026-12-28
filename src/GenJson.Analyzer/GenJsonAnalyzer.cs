@@ -62,8 +62,16 @@ namespace GenJson.Analyzer
             DiagnosticSeverity.Error,
             isEnabledByDefault: true);
 
+        public static readonly DiagnosticDescriptor GENJSON007 = new DiagnosticDescriptor(
+            "GENJSON007",
+            "GenJson attribute cannot be applied to generic types",
+            "The type '{0}' is generic or nested inside a generic type. GenJson attribute cannot be applied to generic types.",
+            "Usage",
+            DiagnosticSeverity.Error,
+            isEnabledByDefault: true);
+
         public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
-            ImmutableArray.Create(GENJSON001, GENJSON002, GENJSON003, GENJSON004, GENJSON005, GENJSON006);
+            ImmutableArray.Create(GENJSON001, GENJSON002, GENJSON003, GENJSON004, GENJSON005, GENJSON006, GENJSON007);
 
         public override void Initialize(AnalysisContext context)
         {
@@ -103,6 +111,11 @@ namespace GenJson.Analyzer
                 {
                     context.ReportDiagnostic(Diagnostic.Create(GENJSON002, typeDecl.Identifier.GetLocation(), symbol.Name));
                 }
+
+                if (IsGenericOrNestedInGeneric(symbol))
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(GENJSON007, typeDecl.Identifier.GetLocation(), symbol.Name));
+                }
             }
 
             // Check GenJsonConverterAttribute on type declaration
@@ -138,6 +151,19 @@ namespace GenJson.Analyzer
                     }
                 }
             }
+        }
+
+        private static bool IsGenericOrNestedInGeneric(INamedTypeSymbol symbol)
+        {
+            for (var current = symbol; current != null; current = current.ContainingType)
+            {
+                if (current.IsGenericType)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private static void AnalyzePropertyDeclaration(SyntaxNodeAnalysisContext context)

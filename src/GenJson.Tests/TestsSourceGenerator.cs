@@ -714,6 +714,175 @@ namespace MyTest
         Assert.That(combinedCode, Does.Contain("\"Green\""));
     }
 
+    [Test]
+    public void NestedTypeFilenameCollisionTest()
+    {
+        var code = """
+            using GenJson;
+
+            namespace MyTest
+            {
+                public partial class OuterA
+                {
+                    [GenJson]
+                    public partial class Item
+                    {
+                        public int Id { get; set; }
+                    }
+                }
+
+                public partial class OuterB
+                {
+                    [GenJson]
+                    public partial class Item
+                    {
+                        public string? Name { get; set; }
+                    }
+                }
+            }
+            """;
+
+        var generated = Generate(code);
+        var files = generated.code.ToList();
+
+        Assert.That(generated.diagnostics, Is.Empty);
+        Assert.That(files.Count, Is.EqualTo(3)); // 1 assembly initializer + 2 nested types
+
+        var combinedCode = string.Join("\n", files);
+        Assert.That(combinedCode, Does.Contain("partial class OuterA"));
+        Assert.That(combinedCode, Does.Contain("partial class OuterB"));
+        Assert.That(combinedCode, Does.Contain("global::MyTest.OuterA.Item"));
+        Assert.That(combinedCode, Does.Contain("global::MyTest.OuterB.Item"));
+    }
+
+    [Test]
+    public void NestedTypeInGlobalNamespaceTest()
+    {
+        var code = """
+            using GenJson;
+
+            public partial class Outer
+            {
+                public partial class Middle
+                {
+                    [GenJson]
+                    public partial class Inner
+                    {
+                        public int Value { get; set; }
+                    }
+                }
+            }
+            """;
+
+        var generated = Generate(code);
+        Assert.That(generated.diagnostics, Is.Empty);
+
+        var combinedCode = string.Join("\n", generated.code);
+        Assert.That(combinedCode, Does.Contain("global::Outer.Middle.Inner"));
+    }
+
+    [Test]
+    public void NestedTypeInVariousContainingKindsTest()
+    {
+        var code = """
+            using GenJson;
+
+            namespace MyTest
+            {
+                public partial struct OuterStruct
+                {
+                    [GenJson]
+                    public partial class InnerFromStruct
+                    {
+                        public int Value { get; set; }
+                    }
+                }
+
+                public partial record OuterRecord
+                {
+                    [GenJson]
+                    public partial class InnerFromRecord
+                    {
+                        public int Value { get; set; }
+                    }
+                }
+
+                public partial record struct OuterRecordStruct
+                {
+                    [GenJson]
+                    public partial class InnerFromRecordStruct
+                    {
+                        public int Value { get; set; }
+                    }
+                }
+
+                public static partial class OuterStatic
+                {
+                    [GenJson]
+                    public partial class InnerFromStatic
+                    {
+                        public int Value { get; set; }
+                    }
+                }
+
+                public partial interface IOuterInterface
+                {
+                    [GenJson]
+                    public partial class InnerFromInterface
+                    {
+                        public int Value { get; set; }
+                    }
+                }
+            }
+            """;
+
+        var generated = Generate(code);
+        Assert.That(generated.diagnostics, Is.Empty,
+            string.Join("\n", generated.diagnostics.Select(d => $"{d.Id}: {d.GetMessage()}")));
+
+        var combinedCode = string.Join("\n", generated.code);
+        Assert.That(combinedCode, Does.Contain("partial struct OuterStruct"));
+        Assert.That(combinedCode, Does.Contain("partial record OuterRecord"));
+        Assert.That(combinedCode, Does.Contain("partial record struct OuterRecordStruct"));
+        Assert.That(combinedCode, Does.Contain("partial class OuterStatic"));
+        Assert.That(combinedCode, Does.Contain("partial interface IOuterInterface"));
+    }
+
+    [Test]
+    public void GenericAndNestedInGenericTypes_AreSkippedByGenerator()
+    {
+        var code = """
+            using GenJson;
+
+            namespace MyTest
+            {
+                [GenJson]
+                public partial class GenericBox<T>
+                {
+                    public T? Value { get; set; }
+                }
+
+                public partial class GenericOuter<T>
+                {
+                    [GenJson]
+                    public partial class NestedInsideGeneric
+                    {
+                        public int Value { get; set; }
+                    }
+                }
+            }
+            """;
+
+        var generated = Generate(code);
+        var files = generated.code.ToList();
+
+        Assert.That(generated.diagnostics, Is.Empty,
+            string.Join("\n", generated.diagnostics.Select(d => $"{d.Id}: {d.GetMessage()}")));
+        Assert.That(files.Count, Is.EqualTo(1)); // Only assembly initializer; both types skipped
+        Assert.That(files[0], Does.Not.Contain("GenericBox"));
+        Assert.That(files[0], Does.Not.Contain("NestedInsideGeneric"));
+    }
+
     private static (IEnumerable<string> code, ImmutableArray<Diagnostic> diagnostics) Generate(string code, params MetadataReference[] extraReferences)
     {
         List<MetadataReference> references = AppDomain.CurrentDomain

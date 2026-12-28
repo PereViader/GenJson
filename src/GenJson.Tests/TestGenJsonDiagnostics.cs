@@ -209,6 +209,137 @@ public class TestGenJsonDiagnostics
             "GENJSON006 found but not expected. All diagnostics:\n" + string.Join("\n", diagnostics.Select(d => $"{d.Id} ({d.Severity}): {d.GetMessage()}")));
     }
 
+    [Test]
+    public void GenericClass_ReportsGenJson007()
+    {
+        var code = """
+            using GenJson;
+
+            namespace TestNamespace;
+
+            [GenJson]
+            public partial class GenericClass<T>
+            {
+                public T? Value { get; set; }
+            }
+            """;
+
+        var diagnostics = GetDiagnostics(code);
+        Assert.That(diagnostics.Any(d => d is { Id: "GENJSON007", Severity: DiagnosticSeverity.Error }), Is.True,
+            "GENJSON007 not found. All diagnostics:\n" + string.Join("\n", diagnostics.Select(d => $"{d.Id} ({d.Severity}): {d.GetMessage()}")));
+    }
+
+    [Test]
+    public void GenericStruct_ReportsGenJson007()
+    {
+        var code = """
+            using GenJson;
+
+            namespace TestNamespace;
+
+            [GenJson]
+            public partial struct GenericStruct<T>
+            {
+                public T Value { get; set; }
+            }
+            """;
+
+        var diagnostics = GetDiagnostics(code);
+        Assert.That(diagnostics.Any(d => d is { Id: "GENJSON007", Severity: DiagnosticSeverity.Error }), Is.True,
+            "GENJSON007 not found. All diagnostics:\n" + string.Join("\n", diagnostics.Select(d => $"{d.Id} ({d.Severity}): {d.GetMessage()}")));
+    }
+
+    [Test]
+    public void GenericRecord_ReportsGenJson007()
+    {
+        var code = """
+            using GenJson;
+
+            namespace TestNamespace;
+
+            [GenJson]
+            public partial record GenericRecord<T>(T Value);
+            """;
+
+        var diagnostics = GetDiagnostics(code);
+        Assert.That(diagnostics.Any(d => d is { Id: "GENJSON007", Severity: DiagnosticSeverity.Error }), Is.True,
+            "GENJSON007 not found. All diagnostics:\n" + string.Join("\n", diagnostics.Select(d => $"{d.Id} ({d.Severity}): {d.GetMessage()}")));
+    }
+
+    [Test]
+    public void NestedTypeInsideGenericContainingType_ReportsGenJson007()
+    {
+        var code = """
+            using GenJson;
+
+            namespace TestNamespace;
+
+            public partial class GenericOuter<T>
+            {
+                [GenJson]
+                public partial class Inner
+                {
+                    public int Value { get; set; }
+                }
+            }
+            """;
+
+        var diagnostics = GetDiagnostics(code);
+        Assert.That(diagnostics.Any(d => d is { Id: "GENJSON007", Severity: DiagnosticSeverity.Error }), Is.True,
+            "GENJSON007 not found. All diagnostics:\n" + string.Join("\n", diagnostics.Select(d => $"{d.Id} ({d.Severity}): {d.GetMessage()}")));
+    }
+
+    [Test]
+    public void DeeplyNestedTypeInsideGenericContainingType_ReportsGenJson007()
+    {
+        var code = """
+            using GenJson;
+
+            namespace TestNamespace;
+
+            public partial class GenericOuter<T>
+            {
+                public partial class Middle
+                {
+                    [GenJson]
+                    public partial class DeepInner
+                    {
+                        public int Value { get; set; }
+                    }
+                }
+            }
+            """;
+
+        var diagnostics = GetDiagnostics(code);
+        Assert.That(diagnostics.Any(d => d is { Id: "GENJSON007", Severity: DiagnosticSeverity.Error }), Is.True,
+            "GENJSON007 not found. All diagnostics:\n" + string.Join("\n", diagnostics.Select(d => $"{d.Id} ({d.Severity}): {d.GetMessage()}")));
+    }
+
+    [Test]
+    public void NestedNonGenericType_NoGenJsonDiagnostics()
+    {
+        var code = """
+            using GenJson;
+
+            namespace TestNamespace;
+
+            public partial class Outer
+            {
+                [GenJson]
+                public partial class Inner
+                {
+                    public string Name { get; set; } = "";
+                }
+            }
+            """;
+
+        var diagnostics = GetDiagnostics(code);
+        Assert.That(diagnostics.Where(d => d.Id.StartsWith("GENJSON")), Is.Empty,
+            "Unexpected GENJSON diagnostics:\n" + string.Join("\n", diagnostics.Select(d => $"{d.Id} ({d.Severity}): {d.GetMessage()}")));
+        Assert.That(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty,
+            "Unexpected error diagnostics:\n" + string.Join("\n", diagnostics.Select(d => $"{d.Id} ({d.Severity}): {d.GetMessage()}")));
+    }
+
 
 
     [Test]
