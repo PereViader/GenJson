@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using GenJson.RoslynShared;
 
 namespace GenJson.Generator;
 
@@ -94,7 +95,7 @@ public class GenJsonSourceGenerator : IIncrementalGenerator
                     .OrderBy(m => m.TargetTypeName)
                     .ToList();
 
-                return new ConverterRegistry(new EquatableList<ConverterMapping>(sortedMappings));
+                return new ConverterRegistry(sortedMappings);
             });
 
         var rawClassContexts = context.SyntaxProvider
