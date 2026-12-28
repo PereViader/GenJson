@@ -24,14 +24,6 @@ namespace GenJson.Tests
         }
 
         [Test]
-        public void TestCountListItems_Empty2()
-        {
-            var json = "[]".AsSpan();
-            int count = GenJsonParser.CountListItems(json, 1);
-            Assert.That(count, Is.EqualTo(0));
-        }
-
-        [Test]
         public void TestCountListItems_Nested()
         {
             var json = "[1,[2,3],4]".AsSpan();
@@ -81,7 +73,7 @@ namespace GenJson.Tests
         }
 
         [Test]
-        public void TestCountDictionaryItems_ComplexNested()
+        public void TestCountListItems_ComplexNested()
         {
             var json = """[{"id":1,"data":"]1]} \",\" 2]"},{"id":2}]""".AsSpan();
             int count = GenJsonParser.CountListItems(json, 1);

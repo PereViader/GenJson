@@ -24,7 +24,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
  */
 
-namespace System.Text.Json
+using System;
+using System.Text;
+
+namespace GenJson.Generator
 {
     internal abstract class JsonNamingPolicy
     {

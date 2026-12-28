@@ -441,15 +441,15 @@ internal static class ModelExtractor
         switch (policy)
         {
             case GenJsonNamingPolicy.CamelCase:
-                return System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(name);
+                return JsonNamingPolicy.CamelCase.ConvertName(name);
             case GenJsonNamingPolicy.KebabCaseLower:
-                return System.Text.Json.JsonNamingPolicy.KebabCaseLower.ConvertName(name);
+                return JsonNamingPolicy.KebabCaseLower.ConvertName(name);
             case GenJsonNamingPolicy.KebabCaseUpper:
-                return System.Text.Json.JsonNamingPolicy.KebabCaseUpper.ConvertName(name);
+                return JsonNamingPolicy.KebabCaseUpper.ConvertName(name);
             case GenJsonNamingPolicy.SnakeCaseLower:
-                return System.Text.Json.JsonNamingPolicy.SnakeCaseLower.ConvertName(name);
+                return JsonNamingPolicy.SnakeCaseLower.ConvertName(name);
             case GenJsonNamingPolicy.SnakeCaseUpper:
-                return System.Text.Json.JsonNamingPolicy.SnakeCaseUpper.ConvertName(name);
+                return JsonNamingPolicy.SnakeCaseUpper.ConvertName(name);
             default:
                 return name;
         }
